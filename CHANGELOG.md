@@ -2,6 +2,16 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 02:05 — Sobrecarga Temporal, decisión post-victoria y estadísticas en pausa
+### Añadido
+- Modal post-victoria tras la reliquia del Núcleo Omega: **Reclamar Victoria** cierra la run con éxito y **Sobrecarga Infinita** conserva el build y continúa.
+- `core/endless`: oleada nueva cada 45 s con HP, velocidad, jefes y cadencia escalados, +25% de oro por oleada y mezcla de enemigos/jefes de las tres eras.
+- `SaveSystem.bestEndlessWave` y recompensas permanentes: +15% oro desde la oleada 3, +1 proyectil inicial desde la 5 y emblema **Crono-Maestro** desde la 10.
+- HUD de Sobrecarga con oleada y tiempo, aviso `SOBRECARGA · Oleada N` y fila de oleada en el resumen final.
+- Panel compacto en pausa con nivel, tiempo, bajas, daño, cadencia, velocidad, imán y armas/fusiones equipadas.
+- Insignia `EMBLEMA CRONO-MAESTRO` en el menú principal al alcanzar la oleada 10.
+- Tests de cadencia, escalado, oro y récords de Sobrecarga; `npm test` pasa a 43/43.
+
 ## 2026-12-10 01:10 — Ulti equilibrada, medallón táctil y zoom progresivo
 ### Añadido
 - `core/ultimate`: el Cataclismo limita el daño a jefes al 22% de su vida máxima, aplica empuje reducido (420) y destruye todos los proyectiles enemigos en pantalla.

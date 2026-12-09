@@ -77,6 +77,10 @@ export class GameState {
   public currentEraName: string;
   public ultimateCharge = 0;
   public readonly ultimateMaxCharge = ULTIMATE_MAX_CHARGE;
+  public endlessActive = false;
+  public endlessWave = 1;
+  public endlessElapsedMs = 0;
+  public endlessCoinMultiplier = 1;
   public readonly caps: StatCaps;
 
   private readonly initialMaxHp: number;
@@ -140,7 +144,9 @@ export class GameState {
     if (baseAmount <= 0) {
       return 0;
     }
-    const exact = baseAmount * this.coinGainMultiplier + this.coinFractionCarry;
+    const exact =
+      baseAmount * this.coinGainMultiplier * this.endlessCoinMultiplier +
+      this.coinFractionCarry;
     const granted = Math.floor(exact + 1e-6);
     this.coinFractionCarry = Math.max(0, exact - granted);
     this.coinsEarned += granted;
@@ -176,6 +182,20 @@ export class GameState {
     }
     this.ultimateCharge = 0;
     return true;
+  }
+
+  /** Enters Sobrecarga Temporal with the current build intact. */
+  public startEndless(): void {
+    this.endlessActive = true;
+    this.endlessWave = 1;
+    this.endlessElapsedMs = 0;
+    this.endlessCoinMultiplier = 1;
+  }
+
+  /** Advances the Overload wave and its +25% coin bonus per wave. */
+  public setEndlessWave(wave: number): void {
+    this.endlessWave = Math.max(1, Math.floor(wave));
+    this.endlessCoinMultiplier = 1 + (this.endlessWave - 1) * 0.25;
   }
 
   public canLevelUp(): boolean {
@@ -493,6 +513,10 @@ export class GameState {
     this.extraProjectiles = 0;
     this.bonusPierce = 0;
     this.ultimateCharge = 0;
+    this.endlessActive = false;
+    this.endlessWave = 1;
+    this.endlessElapsedMs = 0;
+    this.endlessCoinMultiplier = 1;
     this.statMultipliers.damage = 1;
     this.statMultipliers.fireRate = 1;
     this.statMultipliers.moveSpeed = 1;
@@ -525,5 +549,7 @@ export class GameState {
       this.statMultipliers.magnetRadius + (metaBonuses.magnetRadius ?? 0),
     );
     this.coinGainMultiplier = Math.max(1, 1 + (metaBonuses.coinGain ?? 0));
+    this.extraProjectiles += Math.max(0, Math.round(metaBonuses.startingProjectiles ?? 0));
+    this.statMultipliers.fireRate += Math.max(0, metaBonuses.fireRate ?? 0);
   }
 }

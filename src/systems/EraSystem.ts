@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
 import { parseHexColor } from '../config';
 import { GAME_EVENTS } from '../core/constants';
+import {
+  ENDLESS_WAVE_INTERVAL_MS,
+  computeEndlessScaling,
+  computeEndlessWave,
+} from '../core/endless';
 import type { GameState } from '../core/GameState';
 import { lerpRgbColor } from '../core/math';
 import type { EraConfig, ErasDataConfig, GameConfig } from '../core/types';
@@ -27,6 +32,9 @@ export interface EraStatusSnapshot {
   speedScale: number;
   finalBossActive: boolean;
   bossGateActive: boolean;
+  endlessActive: boolean;
+  endlessWave: number;
+  endlessElapsedMs: number;
 }
 
 const REFERENCE_RUN_MINUTES = 15;
@@ -90,6 +98,11 @@ export class EraSystem {
   /** Next era is sealed until the active era boss dies. */
   private pendingAdvance: { eraIndex: number; final: boolean } | null = null;
 
+  private endlessActive = false;
+  private endlessElapsedMs = 0;
+  private endlessBaseElapsedMs = 0;
+  private endlessWave = 1;
+
   private transitionRemainingMs = 0;
   private fromEra: EraConfig;
   private toEra: EraConfig;
@@ -137,6 +150,9 @@ export class EraSystem {
       speedScale: 1,
       finalBossActive: false,
       bossGateActive: false,
+      endlessActive: false,
+      endlessWave: 1,
+      endlessElapsedMs: 0,
     };
 
     this.applyEraImmediate(firstEra, 0);
@@ -236,12 +252,58 @@ export class EraSystem {
   }
 
   /**
+   * Enters Sobrecarga Temporal: the era clock stops, every era's roster and
+   * bosses are mixed, and a new wave starts every 45 s.
+   */
+  public startEndless(camera: Phaser.Cameras.Scene2D.Camera): void {
+    if (this.endlessActive) {
+      return;
+    }
+
+    this.endlessBaseElapsedMs = this.computeElapsedMs();
+    this.endlessActive = true;
+    this.endlessElapsedMs = 0;
+    this.endlessWave = 1;
+    this.pendingAdvance = null;
+    this.finalBossSpawned = true;
+
+    const enemyIds: string[] = [];
+    const bossIds: string[] = [];
+    for (let i = 0; i < this.erasData.eras.length; i += 1) {
+      const era = this.erasData.eras[i];
+      for (let e = 0; e < era.enemyIds.length; e += 1) {
+        if (!enemyIds.includes(era.enemyIds[e])) {
+          enemyIds.push(era.enemyIds[e]);
+        }
+      }
+      if (era.bossId && !bossIds.includes(era.bossId)) {
+        bossIds.push(era.bossId);
+      }
+    }
+
+    this.waveSystem.setEndlessPools(enemyIds, bossIds);
+    this.gameState.startEndless();
+    this.applyEndlessWave(1, camera);
+    this.syncStatusSnapshot();
+    this.scene.game.events.emit(GAME_EVENTS.ENDLESS_STARTED, { wave: 1 });
+  }
+
+  public isEndlessActive(): boolean {
+    return this.endlessActive;
+  }
+
+  /**
    * Advances era clock, spawns era bosses when an era finishes, updates scaling,
    * and interpolates era palettes. The era is sealed while its boss is alive so
    * bosses from different eras can never stack.
    */
   public update(dtMs: number, camera: Phaser.Cameras.Scene2D.Camera): void {
     this.updateColorTransition(dtMs);
+
+    if (this.endlessActive) {
+      this.updateEndless(dtMs, camera);
+      return;
+    }
 
     if (this.finalBossSpawned) {
       this.syncStatusSnapshot();
@@ -312,6 +374,39 @@ export class EraSystem {
     this.syncStatusSnapshot();
   }
 
+  private updateEndless(dtMs: number, camera: Phaser.Cameras.Scene2D.Camera): void {
+    this.endlessElapsedMs += dtMs;
+    this.gameState.endlessElapsedMs = this.endlessElapsedMs;
+
+    const wave = computeEndlessWave(this.endlessElapsedMs);
+    if (wave !== this.endlessWave) {
+      this.endlessWave = wave;
+      this.applyEndlessWave(wave, camera);
+    }
+
+    this.syncStatusSnapshot();
+  }
+
+  private applyEndlessWave(wave: number, camera: Phaser.Cameras.Scene2D.Camera): void {
+    const scaling = computeEndlessScaling(wave);
+    this.waveSystem.setDifficultyScaling(
+      scaling.hpScale,
+      scaling.speedScale,
+      scaling.spawnIntervalFactor,
+      scaling.bossHpScale,
+    );
+    this.gameState.setEndlessWave(wave);
+
+    const boss = this.waveSystem.spawnEndlessBoss(wave, camera);
+    if (boss) {
+      this.scene.game.events.emit(GAME_EVENTS.BOSS_SPAWNED, {
+        name: boss.name,
+        isFinalBoss: false,
+      });
+    }
+    this.scene.game.events.emit(GAME_EVENTS.ENDLESS_WAVE_STARTED, { wave });
+  }
+
   private spawnFinalBoss(camera: Phaser.Cameras.Scene2D.Camera): void {
     const lastEra = this.erasData.eras[this.erasData.eras.length - 1];
     this.finalBossSpawned = true;
@@ -332,6 +427,11 @@ export class EraSystem {
     this.bossFightElapsedMs = 0;
     this.pendingAdvance = null;
     this.transitionRemainingMs = 0;
+    this.endlessActive = false;
+    this.endlessElapsedMs = 0;
+    this.endlessBaseElapsedMs = 0;
+    this.endlessWave = 1;
+    this.waveSystem.clearEndlessPools();
 
     const firstEra = this.erasData.eras[0];
     this.fromEra = firstEra;
@@ -442,6 +542,27 @@ export class EraSystem {
   }
 
   private syncStatusSnapshot(): void {
+    if (this.endlessActive) {
+      const elapsedMs = this.endlessBaseElapsedMs + this.endlessElapsedMs;
+      const scaling = computeEndlessScaling(this.endlessWave);
+      this.statusSnapshot.eraIndex = this.currentEraIndex;
+      this.statusSnapshot.totalEras = this.erasData.eras.length;
+      this.statusSnapshot.eraName = 'Sobrecarga Temporal';
+      this.statusSnapshot.eraAccentColor = '#efc368';
+      this.statusSnapshot.elapsedMs = elapsedMs;
+      this.statusSnapshot.totalDurationMs = elapsedMs + ENDLESS_WAVE_INTERVAL_MS;
+      this.statusSnapshot.fastMode = this.fastMode;
+      this.statusSnapshot.hpScale = scaling.hpScale;
+      this.statusSnapshot.speedScale = scaling.speedScale;
+      this.statusSnapshot.finalBossActive = false;
+      this.statusSnapshot.bossGateActive = false;
+      this.statusSnapshot.endlessActive = true;
+      this.statusSnapshot.endlessWave = this.endlessWave;
+      this.statusSnapshot.endlessElapsedMs = this.endlessElapsedMs;
+      this.gameState.elapsedTimeMs = elapsedMs;
+      return;
+    }
+
     const era = this.erasData.eras[this.currentEraIndex];
     const elapsedMs = this.computeElapsedMs();
     const totalDurationMs = this.computeTotalDurationMs();
@@ -472,6 +593,9 @@ export class EraSystem {
     this.statusSnapshot.speedScale = scaling.speedScale;
     this.statusSnapshot.finalBossActive = this.finalBossSpawned;
     this.statusSnapshot.bossGateActive = this.pendingAdvance !== null;
+    this.statusSnapshot.endlessActive = false;
+    this.statusSnapshot.endlessWave = 1;
+    this.statusSnapshot.endlessElapsedMs = 0;
   }
 
   private toPaletteState(era: EraConfig): PaletteState {

@@ -198,6 +198,8 @@ export interface GameOverSummary {
   bestScore?: number;
   isNewRecord?: boolean;
   fusions?: string[];
+  endlessWave?: number;
+  bestEndlessWave?: number;
 }
 
 export type MetaUpgradeStatType =
@@ -231,6 +233,8 @@ export interface MetaRunBonuses {
   moveSpeed: number;
   magnetRadius: number;
   coinGain: number;
+  startingProjectiles: number;
+  fireRate: number;
 }
 
 /** Persistent user preferences stored alongside the run save. */

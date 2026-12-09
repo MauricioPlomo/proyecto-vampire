@@ -320,6 +320,33 @@ export class MenuScene extends Phaser.Scene {
       this.container.add([recordSurface, recordText]);
     }
 
+    // Permanent Crono-Maestro emblem earned at Overload wave 10.
+    if (this.saveSystem.hasChronoMasterEmblem() && layout.width >= 620) {
+      const emblemW = Math.min(214, Math.max(176, layout.width * 0.2));
+      const emblemH = 22;
+      const emblemX = walletCenterX;
+      const emblemY = walletCenterY + layout.walletHeight / 2 + 14;
+      const emblemBg = this.add.graphics();
+      drawCraftedSurface(emblemBg, emblemX, emblemY, emblemW, emblemH, {
+        fillColor: UI_THEME.cardBg,
+        strokeColor: UI_THEME.gold,
+        strokeAlpha: 0.55,
+        strokeWidth: 1,
+        radius: 6,
+        topHighlightAlpha: 0.08,
+      });
+      const emblemText = this.add
+        .text(emblemX, emblemY, 'EMBLEMA CRONO-MAESTRO', {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '10px',
+          fontStyle: '700',
+          color: UI_THEME.goldBrightHex,
+          resolution: dpr,
+        })
+        .setOrigin(0.5);
+      this.container.add([emblemBg, emblemText]);
+    }
+
     // Header block (Display font + signature bronze divider cleanly separated between title and subtitle)
     const headerGroup = this.add.container(0, 0);
     const titleText = this.add

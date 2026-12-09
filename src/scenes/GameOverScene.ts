@@ -152,7 +152,10 @@ export class GameOverScene extends Phaser.Scene {
       { label: 'Tiempo sobrevivido', value: formatClock(this.summary.survivedMs) },
       {
         label: 'Era alcanzada',
-        value: `${this.summary.eraName} (${this.summary.eraIndex + 1}/${this.summary.totalEras})`,
+        value: this.summary.endlessWave
+          ? `Sobrecarga · Oleada ${this.summary.endlessWave}`
+          : `${this.summary.eraName} (${this.summary.eraIndex + 1}/${this.summary.totalEras})`,
+        valueColor: this.summary.endlessWave ? UI_THEME.goldBrightHex : undefined,
       },
       { label: 'Enemigos eliminados', value: `${this.summary.kills}` },
       { label: 'Nivel alcanzado', value: `${this.summary.level}` },

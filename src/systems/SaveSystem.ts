@@ -1,3 +1,4 @@
+import { computeEndlessRewards } from '../core/endless';
 import { computeRunScore, createEmptyRecord, type RunRecord, type RunResult } from '../core/records';
 import type { MetaRunBonuses, MetaUpgradeConfig, UserSettings } from '../core/types';
 
@@ -18,6 +19,8 @@ export interface SaveData {
   settings: UserSettings;
   /** First-time Cataclismo tutorial, shown once the meter first fills. */
   hasSeenUltiTutorial: boolean;
+  /** Best Sobrecarga Temporal wave ever reached. */
+  bestEndlessWave: number;
 }
 
 export interface StorageLike {
@@ -169,6 +172,8 @@ export class SaveSystem {
       moveSpeed: 0,
       magnetRadius: 0,
       coinGain: 0,
+      startingProjectiles: 0,
+      fireRate: 0,
     };
 
     for (let i = 0; i < upgrades.length; i += 1) {
@@ -180,7 +185,32 @@ export class SaveSystem {
       bonuses[cfg.stat] += cfg.valuePerLevel * level;
     }
 
+    const rewards = computeEndlessRewards(this.data.bestEndlessWave);
+    bonuses.coinGain += rewards.goldBonus;
+    bonuses.startingProjectiles += rewards.startingProjectiles;
+    bonuses.fireRate += rewards.fireRateBonus;
+
     return bonuses;
+  }
+
+  public getBestEndlessWave(): number {
+    return this.data.bestEndlessWave;
+  }
+
+  /** Stores a new Overload record and reports whether it improved the best. */
+  public recordEndlessWave(wave: number): { isNewBest: boolean; best: number } {
+    const safeWave = Math.max(0, Math.floor(wave));
+    const isNewBest = safeWave > this.data.bestEndlessWave;
+    if (isNewBest) {
+      this.data.bestEndlessWave = safeWave;
+      this.flush();
+    }
+    return { isNewBest, best: this.data.bestEndlessWave };
+  }
+
+  /** Permanent Crono-Maestro emblem unlocked at Overload wave 10. */
+  public hasChronoMasterEmblem(): boolean {
+    return computeEndlessRewards(this.data.bestEndlessWave).chronoMasterEmblem;
   }
 
   public hasSeenUltiTutorial(): boolean {
@@ -339,6 +369,10 @@ export class SaveSystem {
       record,
       settings: this.sanitizeSettings(raw?.settings),
       hasSeenUltiTutorial: raw?.hasSeenUltiTutorial === true,
+      bestEndlessWave:
+        typeof raw?.bestEndlessWave === 'number' && Number.isFinite(raw.bestEndlessWave)
+          ? Math.max(0, Math.floor(raw.bestEndlessWave))
+          : 0,
     };
   }
 
@@ -350,6 +384,7 @@ export class SaveSystem {
       record: createEmptyRecord(),
       settings: { ...DEFAULT_USER_SETTINGS },
       hasSeenUltiTutorial: false,
+      bestEndlessWave: 0,
     };
   }
 

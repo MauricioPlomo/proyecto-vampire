@@ -17,6 +17,12 @@ import {
   type ObstacleRect,
 } from '../src/core/obstacles';
 import { combineCameraZoom, computeLevelZoomMultiplier } from '../src/core/cameraZoom';
+import {
+  ENDLESS_WAVE_INTERVAL_MS,
+  computeEndlessRewards,
+  computeEndlessScaling,
+  computeEndlessWave,
+} from '../src/core/endless';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import { collectOrbitPropHits, pruneOrbitHits } from '../src/core/orbitHits';
 import { ULTIMATE_BOSS_MAX_HP_RATIO, computeUltimateDamage } from '../src/core/ultimate';
@@ -729,6 +735,68 @@ describe('progressive camera zoom', () => {
       0.75,
     );
     expect(combineCameraZoom(1, levelZoom, cameraCfg.minCombinedZoom)).toBeCloseTo(0.82);
+  });
+});
+
+describe('Sobrecarga Temporal', () => {
+  it('advances one wave every 45 seconds', () => {
+    expect(ENDLESS_WAVE_INTERVAL_MS).toBe(45_000);
+    expect(computeEndlessWave(0)).toBe(1);
+    expect(computeEndlessWave(44_999)).toBe(1);
+    expect(computeEndlessWave(45_000)).toBe(2);
+    expect(computeEndlessWave(135_000)).toBe(4);
+  });
+
+  it('scales hp, speed, boss hp and coins per wave', () => {
+    const first = computeEndlessScaling(1);
+    expect(first.hpScale).toBe(1);
+    expect(first.coinMultiplier).toBe(1);
+
+    const third = computeEndlessScaling(3);
+    expect(third.hpScale).toBeCloseTo(1.36);
+    expect(third.bossHpScale).toBeCloseTo(1.44);
+    expect(third.coinMultiplier).toBeCloseTo(1.5);
+    expect(third.speedScale).toBeGreaterThan(first.speedScale);
+    expect(computeEndlessScaling(50).speedScale).toBe(1.9);
+  });
+
+  it('grants permanent rewards at waves 3, 5 and 10', () => {
+    expect(computeEndlessRewards(2).goldBonus).toBe(0);
+    expect(computeEndlessRewards(3).goldBonus).toBe(0.15);
+    expect(computeEndlessRewards(5).startingProjectiles).toBe(1);
+    expect(computeEndlessRewards(9).chronoMasterEmblem).toBe(false);
+    expect(computeEndlessRewards(10).chronoMasterEmblem).toBe(true);
+  });
+
+  it('applies the +25% coin bonus per wave to collected gold', () => {
+    const state = new GameState(100);
+    state.startEndless();
+    state.setEndlessWave(3);
+    state.addCoins(4);
+
+    expect(state.coinsEarned).toBe(6);
+  });
+
+  it('persists the best wave and derives its permanent bonuses', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'endless-save');
+
+    expect(save.getBestEndlessWave()).toBe(0);
+    expect(save.hasChronoMasterEmblem()).toBe(false);
+    expect(save.recordEndlessWave(4)).toEqual({ isNewBest: true, best: 4 });
+    expect(save.recordEndlessWave(2)).toEqual({ isNewBest: false, best: 4 });
+
+    const bonuses = save.computeRunBonuses([]);
+    expect(bonuses.coinGain).toBeCloseTo(0.15);
+    expect(bonuses.startingProjectiles).toBe(0);
+
+    save.recordEndlessWave(5);
+    expect(save.computeRunBonuses([]).startingProjectiles).toBe(1);
+
+    save.recordEndlessWave(10);
+    const reloaded = new SaveSystem(storage, 'endless-save');
+    expect(reloaded.getBestEndlessWave()).toBe(10);
+    expect(reloaded.hasChronoMasterEmblem()).toBe(true);
   });
 });
 

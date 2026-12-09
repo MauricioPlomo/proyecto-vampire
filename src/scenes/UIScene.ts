@@ -34,7 +34,7 @@ import {
   UI_THEME,
 } from '../ui/theme';
 
-type ActiveModal = 'none' | 'pause' | 'levelup' | 'chest';
+type ActiveModal = 'none' | 'pause' | 'levelup' | 'chest' | 'victory';
 
 const MODAL_SAFETY_LOCK_MS = 400;
 const DAMAGE_FLASH_DURATION_MS = 240;
@@ -197,6 +197,7 @@ export class UIScene extends Phaser.Scene {
   private levelUpContainer?: Phaser.GameObjects.Container;
   private cardVisuals: LevelUpCardVisual[] = [];
   private chestSequence?: ChestSequenceState;
+  private victoryContainer?: Phaser.GameObjects.Container;
 
   private debugPanel?: DebugPanel;
   private settingsModal?: SettingsModal;
@@ -246,6 +247,7 @@ export class UIScene extends Phaser.Scene {
     this.pendingFinalVictory = false;
     this.cardVisuals = [];
     this.chestSequence = undefined;
+    this.victoryContainer = undefined;
     this.debugPanel = undefined;
     this.joystickState = { active: false, x: 0, y: 0 };
     this.ultimateButton = undefined;
@@ -293,6 +295,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.game.events.on(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.on(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.game.events.on(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
@@ -1105,10 +1108,12 @@ export class UIScene extends Phaser.Scene {
     this.pauseOptions = [];
 
     const { width, height, dpr } = getLogicalViewport(this.scale);
-    const panelWidth = Math.min(344, width - 32);
-    const panelHeight = 364;
+    const panelWidth = Math.min(360, width - 32);
+    const panelHeight = Math.min(536, Math.max(360, height - 24));
+    const compact = panelHeight < 500;
     const cx = width / 2;
     const cy = height / 2;
+    const top = cy - panelHeight / 2;
 
     const backdrop = this.add
       .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.78)
@@ -1126,7 +1131,7 @@ export class UIScene extends Phaser.Scene {
     });
 
     const title = this.add
-      .text(cx, cy - 140, 'Pausa', {
+      .text(cx, top + 28, 'Pausa', {
         fontFamily: UI_FONTS.DISPLAY,
         fontSize: '26px',
         fontStyle: '600',
@@ -1135,10 +1140,10 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const divider = drawBronzeDivider(this, cx, cy - 114, 64, 0.55);
+    const divider = drawBronzeDivider(this, cx, top + 54, 64, 0.55);
 
     const hint = this.add
-      .text(cx, cy - 94, 'W/S o flechas • Enter para confirmar', {
+      .text(cx, top + 74, 'W/S o flechas • Enter para confirmar', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '12px',
         color: UI_THEME.textSecondary,
@@ -1147,6 +1152,9 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const btnW = panelWidth - 48;
+    const btnH = compact ? 36 : 44;
+    const btnGap = compact ? 44 : 54;
+    const firstBtnY = top + (compact ? 110 : 118);
     const optionDefs: Array<{
       y: number;
       label: string;
@@ -1155,28 +1163,28 @@ export class UIScene extends Phaser.Scene {
       action: () => void;
     }> = [
       {
-        y: cy - 52,
+        y: firstBtnY,
         label: 'Reanudar',
         variant: 'primary',
         fontSize: 15,
         action: () => this.resumeFromPause(),
       },
       {
-        y: cy + 4,
+        y: firstBtnY + btnGap,
         label: 'Ajustes',
         variant: 'secondary',
         fontSize: 14,
         action: () => this.openSettingsModal(),
       },
       {
-        y: cy + 60,
+        y: firstBtnY + btnGap * 2,
         label: 'Reiniciar partida',
         variant: 'danger',
         fontSize: 14,
         action: () => this.restartGame(),
       },
       {
-        y: cy + 116,
+        y: firstBtnY + btnGap * 3,
         label: 'Menú principal',
         variant: 'secondary',
         fontSize: 14,
@@ -1191,7 +1199,7 @@ export class UIScene extends Phaser.Scene {
         cx,
         def.y,
         btnW,
-        44,
+        btnH,
         def.label,
         def.variant,
         def.fontSize,
@@ -1202,7 +1210,41 @@ export class UIScene extends Phaser.Scene {
       optionContainers.push(option.container);
     }
 
-    this.pauseContainer.add([backdrop, panelBg, title, divider, hint, ...optionContainers]);
+    // Compact live-run readout below the buttons: level, time, kills, stats and build.
+    const statsH = compact ? 88 : 118;
+    const statsTop = firstBtnY + btnGap * 3 + btnH / 2 + (compact ? 12 : 18);
+    const statsY = statsTop + statsH / 2;
+    const statsBg = this.add.graphics();
+    drawCraftedSurface(statsBg, cx, statsY, btnW, statsH, {
+      fillColor: UI_THEME.raisedBg,
+      fillAlpha: 0.55,
+      strokeColor: UI_THEME.bronze,
+      strokeAlpha: 0.3,
+      strokeWidth: 1,
+      radius: 10,
+      topHighlightAlpha: 0.04,
+    });
+    const statsText = this.add
+      .text(cx - btnW / 2 + 14, statsTop + 10, this.buildPauseStatsText(this.getGameState()), {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: compact ? '10px' : '11px',
+        color: UI_THEME.textSecondary,
+        lineSpacing: compact ? 3 : 5,
+        wordWrap: { width: btnW - 28 },
+        resolution: dpr,
+      })
+      .setOrigin(0, 0);
+
+    this.pauseContainer.add([
+      backdrop,
+      panelBg,
+      title,
+      divider,
+      hint,
+      ...optionContainers,
+      statsBg,
+      statsText,
+    ]);
 
     const clampedIndex = Math.max(0, Math.min(this.focusedPauseIndex, this.pauseOptions.length - 1));
     this.focusedPauseIndex = clampedIndex;
@@ -1211,6 +1253,22 @@ export class UIScene extends Phaser.Scene {
     if (animate) {
       animateStaggeredEntrance(this, optionContainers, 0, 30, 0, 150, 0.96);
     }
+  }
+
+  /** Four compact lines with the real current-run numbers and equipped build. */
+  private buildPauseStatsText(state?: GameState): string {
+    if (!state) {
+      return 'Sin datos de la partida';
+    }
+    const weapons = state.unlockedWeapons
+      .map((id) => weaponsConfig[id]?.name ?? id)
+      .join(' · ');
+    return [
+      `Nivel ${state.level} · ${formatClock(state.elapsedTimeMs)} · ${state.kills} bajas`,
+      `Daño x${state.statMultipliers.damage.toFixed(2)} · Cadencia x${state.getEffectiveFireRateMultiplier().toFixed(2)}`,
+      `Velocidad x${state.statMultipliers.moveSpeed.toFixed(2)} · Imán x${state.statMultipliers.magnetRadius.toFixed(2)}`,
+      `Armas: ${weapons || '—'}`,
+    ].join('\n');
   }
 
   private createPauseOptionVisual(
@@ -1789,18 +1847,28 @@ export class UIScene extends Phaser.Scene {
     const { width } = getLogicalViewport(this.scale);
     const status = this.getEraStatus();
     if (status && this.eraClockText) {
-      const elapsedStr = formatClock(status.elapsedMs);
-      const totalStr = formatClock(status.totalDurationMs);
-      const fastTag = status.fastMode ? ' · Rápido' : '';
-      const bossTag = status.finalBossActive ? ' · Jefe Final' : '';
       const compact = width < 680;
-      this.eraClockText.setText(
-        compact
-          ? `${status.eraName}\n${elapsedStr} / ${totalStr}${fastTag}${bossTag}`
-          : `${status.eraName} • ${elapsedStr} / ${totalStr}${fastTag}${bossTag}`,
-      );
-      this.eraClockText.setColor(status.eraAccentColor);
-      this.eraClockText.setAlign('center');
+      if (status.endlessActive) {
+        const waveLabel = `Sobrecarga • Oleada ${status.endlessWave}`;
+        const elapsedStr = formatClock(status.endlessElapsedMs);
+        this.eraClockText.setText(
+          compact ? `${waveLabel}\n${elapsedStr}` : `${waveLabel} • ${elapsedStr}`,
+        );
+        this.eraClockText.setColor(UI_THEME.goldBrightHex);
+        this.eraClockText.setAlign('center');
+      } else {
+        const elapsedStr = formatClock(status.elapsedMs);
+        const totalStr = formatClock(status.totalDurationMs);
+        const fastTag = status.fastMode ? ' · Rápido' : '';
+        const bossTag = status.finalBossActive ? ' · Jefe Final' : '';
+        this.eraClockText.setText(
+          compact
+            ? `${status.eraName}\n${elapsedStr} / ${totalStr}${fastTag}${bossTag}`
+            : `${status.eraName} • ${elapsedStr} / ${totalStr}${fastTag}${bossTag}`,
+        );
+        this.eraClockText.setColor(status.eraAccentColor);
+        this.eraClockText.setAlign('center');
+      }
     }
 
     const activeBoss = this.registry.get(REGISTRY_KEYS.ACTIVE_BOSS) as
@@ -1914,6 +1982,19 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
+  private onEndlessWaveStarted(payload: { wave: number }): void {
+    if (!this.eraBannerText) {
+      return;
+    }
+    this.eraBannerText.setText(`SOBRECARGA · Oleada ${payload.wave}`);
+    this.eraBannerText.setColor(UI_THEME.goldBrightHex);
+    this.eraBannerText.setAlpha(1).setVisible(true);
+    this.eraBannerTimerMs = 2600;
+    if (payload.wave > 1) {
+      this.getAudioSystem()?.playEventAlert();
+    }
+  }
+
   private hideEventBanner(): void {
     if (!this.eventBanner || this.eventBannerExiting) {
       return;
@@ -1967,7 +2048,12 @@ export class UIScene extends Phaser.Scene {
       this.settingsModal.close();
       return;
     }
-    if (this.isPlayerDying || this.activeModal === 'levelup' || this.activeModal === 'chest') {
+    if (
+      this.isPlayerDying ||
+      this.activeModal === 'levelup' ||
+      this.activeModal === 'chest' ||
+      this.activeModal === 'victory'
+    ) {
       return;
     }
     if (this.activeModal === 'pause') {
@@ -2032,6 +2118,7 @@ export class UIScene extends Phaser.Scene {
     this.pendingChestTotal = 0;
     this.pendingFinalVictory = false;
     this.destroyChestSequence();
+    this.destroyVictoryModal();
     this.destroyLevelUpModalContents();
     this.pauseOptions = [];
     this.pauseContainer?.setVisible(false);
@@ -2268,6 +2355,121 @@ export class UIScene extends Phaser.Scene {
     this.levelUpContainer?.removeAll(true);
   }
 
+  /** Post-victory choice: close the run or keep the build in Overload. */
+  private openVictoryDecisionModal(): void {
+    this.destroyVictoryModal();
+    this.activeModal = 'victory';
+    this.modalOpenedAtMs = performance.now();
+    this.pauseContainer?.setVisible(false);
+    this.levelUpContainer?.setVisible(false);
+    this.resetAllInputs();
+
+    if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.pause(SCENE_KEYS.GAME);
+    }
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const cx = width / 2;
+    const cy = height / 2;
+    const panelW = Math.min(460, width - 32);
+    const panelH = Math.min(360, height - 32);
+
+    const container = this.add.container(0, 0).setDepth(360);
+    const backdrop = this.add
+      .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.86)
+      .setOrigin(0, 0)
+      .setInteractive();
+    const panelBg = this.add.graphics();
+    drawCraftedSurface(panelBg, cx, cy, panelW, panelH, {
+      fillColor: UI_THEME.cardBg,
+      strokeColor: UI_THEME.gold,
+      strokeAlpha: 0.45,
+      strokeWidth: 1,
+      radius: 16,
+      topHighlightAlpha: 0.1,
+    });
+
+    const title = this.add
+      .text(cx, cy - 118, 'El Núcleo Omega ha caído', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '24px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+    const subtitle = this.add
+      .text(cx, cy - 84, 'Elige el destino de tu build', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '13px',
+        color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const claim = createCraftedButton(this, {
+      x: cx,
+      y: cy + 4,
+      width: panelW - 64,
+      height: 46,
+      label: 'Reclamar Victoria',
+      variant: 'primary',
+      fontSize: 16,
+      onClick: () => this.claimVictory(),
+    });
+    const endless = createCraftedButton(this, {
+      x: cx,
+      y: cy + 62,
+      width: panelW - 64,
+      height: 46,
+      label: 'Sobrecarga Infinita',
+      variant: 'secondary',
+      fontSize: 15,
+      onClick: () => this.startEndlessFromModal(),
+    });
+    const hint = this.add
+      .text(cx, cy + 112, 'Cada 45 s sube una oleada: enemigos y jefes de todas las eras.', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        color: UI_THEME.textMuted,
+        align: 'center',
+        wordWrap: { width: panelW - 64 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    container.add([backdrop, panelBg, title, subtitle, claim, endless, hint]);
+    this.victoryContainer = container;
+  }
+
+  private claimVictory(): void {
+    if (this.activeModal !== 'victory') {
+      return;
+    }
+    this.destroyVictoryModal();
+    this.activeModal = 'none';
+    this.resetAllInputs();
+    this.game.events.emit(GAME_EVENTS.CLAIM_VICTORY);
+  }
+
+  private startEndlessFromModal(): void {
+    if (this.activeModal !== 'victory') {
+      return;
+    }
+    this.destroyVictoryModal();
+    this.activeModal = 'none';
+    this.resetAllInputs();
+    if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.resume(SCENE_KEYS.GAME);
+    }
+    this.game.events.emit(GAME_EVENTS.START_ENDLESS);
+  }
+
+  private destroyVictoryModal(): void {
+    this.victoryContainer?.destroy();
+    this.victoryContainer = undefined;
+  }
+
   private openLevelUpModal(useChestWeights: boolean): void {
     if (this.isPlayerDying) {
       return;
@@ -2347,9 +2549,7 @@ export class UIScene extends Phaser.Scene {
         this.currentUpgradeChoices = [];
         this.destroyLevelUpModalContents();
         this.levelUpContainer?.setVisible(false);
-        this.activeModal = 'none';
-        this.resetAllInputs();
-        this.game.events.emit(GAME_EVENTS.FINAL_CHEST_COMPLETED);
+        this.openVictoryDecisionModal();
         return;
       }
     }
@@ -2424,6 +2624,8 @@ export class UIScene extends Phaser.Scene {
     } else if (this.activeModal === 'chest' && this.chestSequence) {
       this.chestSequence.baseX = width / 2;
       this.chestSequence.baseY = height / 2;
+    } else if (this.activeModal === 'victory') {
+      this.openVictoryDecisionModal();
     }
     this.rebuildDamageVignetteLayout();
   }
@@ -2520,6 +2722,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.game.events.off(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.off(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.game.events.off(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
@@ -2537,6 +2740,7 @@ export class UIScene extends Phaser.Scene {
     this.ultimateTutorial = undefined;
     this.ultimateButton?.destroy();
     this.ultimateButton = undefined;
+    this.destroyVictoryModal();
 
     if (this.modalKeys) {
       for (const key of Object.values(this.modalKeys)) {

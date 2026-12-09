@@ -56,6 +56,9 @@ export class WaveSystem {
   private readonly onEventSpawn?: (x: number, y: number, kind: RandomEventKind) => void;
 
   private activeEnemyIds: string[];
+  /** When set, every era's enemies are mixed into the Overload spawn pool. */
+  private endlessEnemyIds: string[] | null = null;
+  private endlessBossIds: string[] = [];
   private baseSpawnIntervalMs: number;
   private enemiesPerSpawn: number;
   private spawnIntervalFactor = 1;
@@ -102,7 +105,9 @@ export class WaveSystem {
     spawnIntervalMs: number,
     enemiesPerSpawn: number,
   ): void {
-    if (enemyIds.length > 0) {
+    if (this.endlessEnemyIds) {
+      this.activeEnemyIds = [...this.endlessEnemyIds];
+    } else if (enemyIds.length > 0) {
       this.activeEnemyIds = [...enemyIds];
     }
     this.baseSpawnIntervalMs = Math.max(100, spawnIntervalMs);
@@ -120,6 +125,32 @@ export class WaveSystem {
     this.speedScale = Math.max(1, speedScale);
     this.spawnIntervalFactor = Math.max(0.5, spawnIntervalFactor);
     this.bossHpScale = Math.max(1, bossHpScale);
+  }
+
+  /** Mixes every era's roster and bosses for Sobrecarga Temporal. */
+  public setEndlessPools(enemyIds: string[], bossIds: string[]): void {
+    this.endlessEnemyIds = [...enemyIds];
+    this.endlessBossIds = [...bossIds];
+    if (this.endlessEnemyIds.length > 0) {
+      this.activeEnemyIds = [...this.endlessEnemyIds];
+    }
+  }
+
+  public clearEndlessPools(): void {
+    this.endlessEnemyIds = null;
+    this.endlessBossIds = [];
+  }
+
+  /** Rotates through all era bosses, one per Overload wave. */
+  public spawnEndlessBoss(
+    wave: number,
+    camera: Phaser.Cameras.Scene2D.Camera,
+  ): Enemy | null {
+    if (this.endlessBossIds.length === 0) {
+      return null;
+    }
+    const index = (Math.max(1, Math.floor(wave)) - 1) % this.endlessBossIds.length;
+    return this.spawnBoss(this.endlessBossIds[index], camera, false);
   }
 
   /** Enables or pauses automatic enemy wave and event generation without freezing active enemies. */
@@ -383,6 +414,8 @@ export class WaveSystem {
     this.bossHpScale = 1;
     this.spawnIntervalFactor = 1;
     this.autoSpawnEnabled = true;
+    this.endlessEnemyIds = null;
+    this.endlessBossIds = [];
     this.typeCounts.clear();
   }
 

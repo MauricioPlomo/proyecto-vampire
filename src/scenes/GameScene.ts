@@ -478,7 +478,8 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.on(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
-    this.game.events.on(GAME_EVENTS.FINAL_CHEST_COMPLETED, this.onFinalChestCompleted, this);
+    this.game.events.on(GAME_EVENTS.CLAIM_VICTORY, this.onClaimVictory, this);
+    this.game.events.on(GAME_EVENTS.START_ENDLESS, this.onStartEndless, this);
     this.events.on(Phaser.Scenes.Events.PAUSE, this.onScenePaused, this);
     window.addEventListener('blur', this.onWindowBlur);
     window.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -781,6 +782,10 @@ export class GameScene extends Phaser.Scene {
       this.fxSystem.update(0);
     }
 
+    const endlessWave = this.gameState.endlessActive ? this.gameState.endlessWave : 0;
+    const endlessRecord =
+      endlessWave > 0 ? this.saveSystem?.recordEndlessWave(endlessWave) : undefined;
+
     const recordResult = this.saveSystem?.submitRun({
       kills: this.gameState.kills,
       level: this.gameState.level,
@@ -805,6 +810,8 @@ export class GameScene extends Phaser.Scene {
       bestScore: recordResult?.record.score,
       isNewRecord: recordResult?.isNewRecord ?? false,
       fusions: [...this.fusedWeaponNames],
+      endlessWave: endlessWave > 0 ? endlessWave : undefined,
+      bestEndlessWave: endlessRecord?.best ?? this.saveSystem?.getBestEndlessWave(),
     };
 
     if (this.scene.isActive(SCENE_KEYS.UI)) {
@@ -1188,11 +1195,22 @@ export class GameScene extends Phaser.Scene {
     this.checkWeaponFusions();
   }
 
-  private onFinalChestCompleted(): void {
+  private onClaimVictory(): void {
     if (this.isDying) {
       return;
     }
     this.endRun(true);
+  }
+
+  /** Keeps the current build and starts the endless Overload waves. */
+  private onStartEndless(): void {
+    if (this.runEnded || this.isDying || !this.eraSystem || !this.gameState) {
+      return;
+    }
+    this.eraSystem.startEndless(this.cameras.main);
+    this.player?.grantInvulnerability(1600);
+    this.audioSystem?.playEventAlert();
+    this.shakeCamera(420, 0.01);
   }
 
   private onShutdown(): void {
@@ -1222,7 +1240,8 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.off(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
-    this.game.events.off(GAME_EVENTS.FINAL_CHEST_COMPLETED, this.onFinalChestCompleted, this);
+    this.game.events.off(GAME_EVENTS.CLAIM_VICTORY, this.onClaimVictory, this);
+    this.game.events.off(GAME_EVENTS.START_ENDLESS, this.onStartEndless, this);
 
     for (let i = 0; i < this.deathShards.length; i += 1) {
       this.deathShards[i].destroy();
