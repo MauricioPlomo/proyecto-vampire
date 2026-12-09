@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GameState, computeXpForNextLevel } from '../src/core/GameState';
 import { computeRunScore } from '../src/core/records';
 import {
@@ -343,5 +343,29 @@ describe('SaveSystem', () => {
     const reloaded = new SaveSystem(storage, 'record-save');
     expect(reloaded.getRecord().runs).toBe(3);
     expect(reloaded.getRecord().victories).toBe(1);
+  });
+
+  it('coalesces coin saves and flushes them on demand', () => {
+    vi.useFakeTimers();
+    try {
+      const storage = createMemoryStorage();
+      const save = new SaveSystem(storage, 'debounce-save');
+
+      save.addCoins(3);
+      save.addCoins(4);
+      expect(storage.data.has('debounce-save')).toBe(false);
+
+      vi.advanceTimersByTime(1499);
+      expect(storage.data.has('debounce-save')).toBe(false);
+
+      vi.advanceTimersByTime(1);
+      expect(new SaveSystem(storage, 'debounce-save').getCoins()).toBe(7);
+
+      save.addCoins(5);
+      save.flush();
+      expect(new SaveSystem(storage, 'debounce-save').getCoins()).toBe(12);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

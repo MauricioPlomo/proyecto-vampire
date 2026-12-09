@@ -257,14 +257,17 @@ export class WaveSystem {
     return spawned;
   }
 
-  /** Spawns an Era Boss just outside the camera viewport. */
+  /**
+   * Spawns an Era Boss just outside the camera viewport. Refuses to spawn a
+   * second boss while one is alive so eras can never stack their bosses.
+   */
   public spawnBoss(
     bossId: string,
     camera: Phaser.Cameras.Scene2D.Camera,
     isFinalBoss = false,
   ): Enemy | null {
     const bossConfig = this.enemiesRegistry[bossId];
-    if (!bossConfig) {
+    if (!bossConfig || this.getActiveBoss() !== null) {
       return null;
     }
 

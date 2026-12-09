@@ -2,6 +2,21 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 22:10 — Sello de era por jefe, guardado agrupado y silencio unificado
+### Añadido
+- `AGENTS.md` con las reglas obligatorias de verificación, documentación, commit y push del repositorio.
+- Aviso `DERROTA AL JEFE` en el HUD y campo `EraStatusSnapshot.bossGateActive`.
+
+### Modificado
+- `EraSystem`: al agotarse el reloj aparece el jefe de era y el avance queda congelado, también en la era final, hasta que ese jefe muera; el tiempo de espera cuenta para la puntuación.
+- `WaveSystem.spawnBoss`: rechaza un segundo jefe mientras haya uno vivo.
+- `SaveSystem`: `addCoins` agrupa el volcado a `localStorage` cada 1500 ms y `flush()` fuerza la escritura al pausar, comprar en la tienda o terminar la partida.
+- `AudioSystem`: silencio único sobre las ganancias de música y efectos, omitiendo la programación de notas mientras está silenciado.
+
+### Corregido
+- Se podían acumular jefes de eras distintas al avanzar el reloj durante una pelea.
+- Alternar el silencio podía dejar notas de música en cola y descompasar música y efectos.
+
 ## 2026-12-09 20:44 — Legibilidad, armas de era, fusiones y música procedural
 ### Añadido
 - `FxSystem`: pool fijo de 200 partículas aditivas, anillos expansivos y rayos para impactos, muertes, estelas, fogonazos, auras y fusiones.

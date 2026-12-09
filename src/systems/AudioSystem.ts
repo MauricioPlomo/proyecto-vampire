@@ -58,12 +58,30 @@ export class AudioSystem {
     return this.muted;
   }
 
+  /** Single switch for both buses: SFX through master and the era music loop. */
   public setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
+    this.applyMuteGains();
+  }
+
+  private applyMuteGains(): void {
+    if (!this.ctx) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    if (this.masterGain) {
+      this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(
-        muted ? 0 : this.masterVolume,
-        this.ctx.currentTime,
+        this.muted ? 0 : this.masterVolume,
+        now,
+        0.015,
+      );
+    }
+    if (this.musicGain) {
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.musicVolume,
+        now,
         0.015,
       );
     }
@@ -412,7 +430,7 @@ export class AudioSystem {
 
     if (!this.musicGain) {
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.musicVolume;
+      this.musicGain.gain.value = this.muted ? 0 : this.musicVolume;
       this.musicGain.connect(this.masterGain);
     }
 
@@ -446,6 +464,12 @@ export class AudioSystem {
       return;
     }
     if (ctx.state !== 'running') {
+      this.musicNextTime = ctx.currentTime + 0.1;
+      return;
+    }
+    // Skipping scheduling while muted avoids a backlog of silent notes and
+    // lets the loop resume cleanly from the current moment on unmute.
+    if (this.muted) {
       this.musicNextTime = ctx.currentTime + 0.1;
       return;
     }

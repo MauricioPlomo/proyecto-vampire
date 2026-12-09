@@ -16,7 +16,7 @@ src/
 │                  InputSystem, ObstacleSystem, PickupSystem, SaveSystem, WaveSystem
 └── ui/            DebugPanel, LegendaryCardAura, UpgradeIcons, theme
 ```
-Raíz: `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `tests/core.test.ts`, `scripts/build-sprites.mjs`, `.agents/rules/{project-state,git-push}.md`, `.github/workflows/deploy.yml`.
+Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `tests/core.test.ts`, `scripts/build-sprites.mjs`, `.agents/rules/{project-state,git-push}.md`, `.github/workflows/deploy.yml`.
 
 ## Claves de configuración relevantes
 - **`game.json`**: `camera.{designWidth:1120, designHeight:630, minViewportScale:1.0, maxViewportScale:2.2, normal/event/bossZoom, zoomLerp}` → 1.71× en 1920×1080; `player.size:38`; `pools` (enemigos 500, proyectiles 300, FX no usa pool de config); `balance`, `waves`, `xpGems`, `coins`, `chest`, `joystick`, `ui`.
@@ -35,23 +35,21 @@ Raíz: `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconf
 - **`FxSystem`**: pool fijo de 200 sprites aditivos + anillos y rayos; partículas manuales, estelas, fogonazo, chispas, muertes y anillos de aura/fusión.
 - **`ObstacleSystem`**: chunks deterministas de 512 px; rocas como formaciones de polígonos irregulares con facetas, grietas y guijarros; ruinas de ladrillo con borde roto; barreras con esquinas y núcleo; esfera segura de 210 px y dibujo solo de chunks visibles.
 - **`PickupSystem`**: props, cofres, pickups, gemas y monedas; `isSpawnBlocked` empuja cualquier rompible fuera de rocas/muros (inicial, periódico y debug).
-- **`WaveSystem`**: spawns fuera de cámara con margen `1/zoom`, pesos por arquetipo, reciclaje por distancia², eventos 35–45 s, jefes; sin spawns dentro de la escenografía.
-- **`EraSystem`**: reloj de 3 eras, paletas con crossfade, jefes por era y final, escalado de dificultad; emite `ERA_CHANGED` (música y fusiones reaccionan).
-- **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión y récord.
-- **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja y `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`), `submitRun`, saneado y migración desde saves v1.
-- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD, pausa, 3 cartas, cofres, joystick), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
+- **`WaveSystem`**: spawns fuera de cámara con margen `1/zoom`, pesos por arquetipo, reciclaje por distancia², eventos 35–45 s, jefes; sin spawns dentro de la escenografía y como máximo un jefe vivo (`spawnBoss` rechaza duplicados).
+- **`EraSystem`**: reloj de 3 eras, paletas con crossfade, jefes por era y final, escalado de dificultad; al agotarse el reloj aparece el jefe y el avance queda sellado (`bossGateActive`) hasta derrotarlo, con el tiempo de espera contado para la puntuación; emite `ERA_CHANGED` (música y fusiones reaccionan).
+- **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión y récord. Silencio único (`setMuted`/`toggleMute`): baja las ganancias de música y efectos, y al silenciar omite la programación de notas.
+- **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja y `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`), `submitRun`, saneado y migración desde saves v1; `addCoins` agrupa el volcado cada `1500 ms` y `flush()` fuerza escritura inmediata (pausa, tienda, fin de partida).
+- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, pausa, 3 cartas, cofres, joystick), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
 
 ## Assets (`public/assets/`, 38 PNG, `953 KB`)
 - Suelos 128×128 tileables (`stone`, `medieval`, `future`), 35 entidades/props/armas con alfa real, pipeline `scripts/build-sprites.mjs` (`sharp`). Respaldo geométrico sin 404.
 
 ## Verificación
-- `npm run typecheck` OK · `npm test` **19/19** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
+- `npm run typecheck` OK · `npm test` **20/20** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
 - Deploy automático a GitHub Pages en cada push a `main`.
 
 ## Pendientes
 - [ ] Prueba visual/interactiva en navegador: nuevo zoom 1.71×, contornos, rocas, música y las 6 armas.
 - [ ] Balance de armas nuevas y fusiones (orbitales/cadena pueden dominar el late game).
-- [ ] `EraSystem` avanza de era al agotar el reloj aunque el jefe siga vivo.
-- [ ] `SaveSystem.addCoins()` sigue serializando `localStorage` por moneda.
 - [ ] Atlas de frames para jugador y jefes (hoy animación procedural).
 - [ ] Mecánicas de `APUNTES.txt`: escuadrón evolutivo y núcleo civilizatorio en `(0, 0)`.

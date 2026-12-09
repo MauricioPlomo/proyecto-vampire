@@ -16,6 +16,7 @@ export interface StorageLike {
 
 const SAVE_VERSION = 2;
 const DEFAULT_STORAGE_KEY = 'proyecto_vampire_save_v1';
+const SAVE_DEBOUNCE_MS = 1500;
 
 /**
  * Pure persistent meta-progression store backed by localStorage.
@@ -25,6 +26,7 @@ export class SaveSystem {
   private readonly storageKey: string;
   private readonly storage: StorageLike | null;
   private data: SaveData;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(storage?: StorageLike | null, storageKey = DEFAULT_STORAGE_KEY) {
     this.storageKey = storageKey;
@@ -60,7 +62,7 @@ export class SaveSystem {
       runs: previous.runs + 1,
       victories: previous.victories + (result.victory ? 1 : 0),
     };
-    this.save();
+    this.flush();
     return { isNewRecord, record: this.data.record };
   }
 
@@ -70,7 +72,7 @@ export class SaveSystem {
       return this.data.coins;
     }
     this.data.coins += safeAmount;
-    this.save();
+    this.scheduleSave();
     return this.data.coins;
   }
 
@@ -80,7 +82,7 @@ export class SaveSystem {
       return false;
     }
     this.data.coins -= safeAmount;
-    this.save();
+    this.flush();
     return true;
   }
 
@@ -121,7 +123,7 @@ export class SaveSystem {
     }
     this.data.coins -= cost;
     this.data.metaUpgrades[config.id] = this.getUpgradeLevel(config.id) + 1;
-    this.save();
+    this.flush();
     return true;
   }
 
@@ -149,18 +151,41 @@ export class SaveSystem {
 
   public resetSave(): void {
     this.data = this.createEmptySave();
-    this.save();
+    this.flush();
   }
 
   /** Clears only the best-run record, keeping coins and shop upgrades. */
   public resetRecord(): void {
     this.data.record = createEmptyRecord();
-    this.save();
+    this.flush();
   }
 
   /** Resets only permanent shop upgrade levels back to 0 so the shop flow can be re-tested. */
   public resetShopUpgrades(): void {
     this.data.metaUpgrades = {};
+    this.flush();
+  }
+
+  /**
+   * Coalesces bursty writes (coins collected mid-run) into one serialization
+   * per debounce window instead of writing localStorage on every pickup.
+   */
+  private scheduleSave(): void {
+    if (!this.storage || this.saveTimer !== null) {
+      return;
+    }
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.save();
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  /** Forces pending debounced data to disk (pause, shop purchase, run end). */
+  public flush(): void {
+    if (this.saveTimer !== null) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
     this.save();
   }
 

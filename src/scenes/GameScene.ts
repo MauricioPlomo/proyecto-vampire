@@ -731,6 +731,7 @@ export class GameScene extends Phaser.Scene {
 
   private onScenePaused(): void {
     this.inputSystem?.resetInputs();
+    this.saveSystem?.flush();
   }
 
   private onDebugSpawnEnemies(count: number): void {
@@ -937,6 +938,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.deathShards = [];
 
+    this.saveSystem?.flush();
     this.audioSystem?.stopMusic();
     this.combatSystem?.reset();
     this.waveSystem?.reset();

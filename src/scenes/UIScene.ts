@@ -128,6 +128,7 @@ export class UIScene extends Phaser.Scene {
   private bossBarBg?: Phaser.GameObjects.Rectangle;
   private bossBarFill?: Phaser.GameObjects.Rectangle;
   private bossBarText?: Phaser.GameObjects.Text;
+  private bossGateText?: Phaser.GameObjects.Text;
   private readonly bossBarWidth = 260;
 
   private fpsText?: Phaser.GameObjects.Text;
@@ -502,6 +503,20 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0.5)
       .setDepth(202)
+      .setVisible(false);
+
+    this.bossGateText = this.add
+      .text(centerX, topOffset + 112, 'DERROTA AL JEFE', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '12px',
+        fontStyle: '700',
+        color: UI_THEME.negativeHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.88)',
+        padding: { x: 12, y: 4 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(206)
       .setVisible(false);
   }
 
@@ -1331,6 +1346,15 @@ export class UIScene extends Phaser.Scene {
       this.bossBarText?.setVisible(false);
     }
 
+    if (this.bossGateText) {
+      const gateActive = status?.bossGateActive === true && Boolean(activeBoss);
+      this.bossGateText.setVisible(gateActive);
+      if (gateActive) {
+        // Pulse so the locked era reads as an objective, not a stuck timer.
+        this.bossGateText.setAlpha(0.7 + 0.3 * Math.abs(Math.sin(this.time.now / 320)));
+      }
+    }
+
     if (this.eraBannerTimerMs > 0 && this.eraBannerText) {
       this.eraBannerTimerMs = Math.max(0, this.eraBannerTimerMs - deltaMs);
       const alpha = this.eraBannerTimerMs < 600 ? this.eraBannerTimerMs / 600 : 1;
@@ -1416,6 +1440,7 @@ export class UIScene extends Phaser.Scene {
     this.focusedPauseIndex = 0;
     this.modalOpenedAtMs = performance.now();
     this.resetAllInputs();
+    (this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined)?.flush();
 
     if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
       this.scene.pause(SCENE_KEYS.GAME);

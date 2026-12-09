@@ -26,6 +26,7 @@ export interface EraStatusSnapshot {
   hpScale: number;
   speedScale: number;
   finalBossActive: boolean;
+  bossGateActive: boolean;
 }
 
 const REFERENCE_RUN_MINUTES = 15;
@@ -84,6 +85,10 @@ export class EraSystem {
   private currentEraIndex = 0;
   private eraElapsedMs = 0;
   private finalBossSpawned = false;
+  /** Accumulated real time spent fighting bosses after their era clock expired. */
+  private bossFightElapsedMs = 0;
+  /** Next era is sealed until the active era boss dies. */
+  private pendingAdvance: { eraIndex: number; final: boolean } | null = null;
 
   private transitionRemainingMs = 0;
   private fromEra: EraConfig;
@@ -131,6 +136,7 @@ export class EraSystem {
       hpScale: 1,
       speedScale: 1,
       finalBossActive: false,
+      bossGateActive: false,
     };
 
     this.applyEraImmediate(firstEra, 0);
@@ -173,6 +179,8 @@ export class EraSystem {
     this.currentEraIndex = targetIndex;
     this.eraElapsedMs = 0;
     this.finalBossSpawned = false;
+    this.bossFightElapsedMs = 0;
+    this.pendingAdvance = null;
     this.transitionRemainingMs = 0;
 
     for (let i = 0; i <= targetIndex; i += 1) {
@@ -210,7 +218,8 @@ export class EraSystem {
 
   /**
    * Advances era clock, spawns era bosses when an era finishes, updates scaling,
-   * and interpolates era palettes.
+   * and interpolates era palettes. The era is sealed while its boss is alive so
+   * bosses from different eras can never stack.
    */
   public update(dtMs: number, camera: Phaser.Cameras.Scene2D.Camera): void {
     this.updateColorTransition(dtMs);
@@ -220,40 +229,80 @@ export class EraSystem {
       return;
     }
 
-    this.eraElapsedMs += dtMs;
-
-    let currentDuration = this.getEraDurationMs(this.currentEraIndex);
-    while (this.eraElapsedMs >= currentDuration) {
-      const completedEra = this.erasData.eras[this.currentEraIndex];
-      const nextIndex = this.currentEraIndex + 1;
-
-      if (nextIndex >= this.erasData.eras.length) {
-        this.eraElapsedMs = currentDuration;
-        this.finalBossSpawned = true;
-        const finalBoss = this.waveSystem.spawnBoss(completedEra.bossId, camera, true);
+    if (this.pendingAdvance) {
+      if (this.waveSystem.getActiveBoss() !== null) {
+        this.bossFightElapsedMs += dtMs;
         this.syncStatusSnapshot();
-        if (finalBoss) {
-          this.scene.game.events.emit(GAME_EVENTS.BOSS_SPAWNED, {
-            name: finalBoss.name,
-            isFinalBoss: true,
-          });
-        }
         return;
       }
 
-      this.eraElapsedMs -= currentDuration;
-      const boss = this.waveSystem.spawnBoss(completedEra.bossId, camera, false);
+      const pending = this.pendingAdvance;
+      this.pendingAdvance = null;
+      this.eraElapsedMs = 0;
+
+      if (pending.final) {
+        this.spawnFinalBoss(camera);
+        this.syncStatusSnapshot();
+        return;
+      }
+
+      this.advanceToEra(pending.eraIndex);
+      this.syncStatusSnapshot();
+      return;
+    }
+
+    this.eraElapsedMs += dtMs;
+    const currentDuration = this.getEraDurationMs(this.currentEraIndex);
+    if (this.eraElapsedMs < currentDuration) {
+      this.syncStatusSnapshot();
+      return;
+    }
+
+    this.eraElapsedMs = currentDuration;
+    const completedEra = this.erasData.eras[this.currentEraIndex];
+    const nextIndex = this.currentEraIndex + 1;
+    const isFinalEra = nextIndex >= this.erasData.eras.length;
+
+    if (this.waveSystem.getActiveBoss() === null) {
+      const boss = this.waveSystem.spawnBoss(completedEra.bossId, camera, isFinalEra);
       if (boss) {
         this.scene.game.events.emit(GAME_EVENTS.BOSS_SPAWNED, {
           name: boss.name,
-          isFinalBoss: false,
+          isFinalBoss: isFinalEra,
         });
       }
+    }
+
+    const activeBoss = this.waveSystem.getActiveBoss();
+    if (isFinalEra) {
+      if (activeBoss?.isFinalBoss) {
+        this.finalBossSpawned = true;
+      } else if (activeBoss) {
+        // Wait for a leftover era boss before revealing the true final boss.
+        this.pendingAdvance = { eraIndex: nextIndex, final: true };
+      } else {
+        this.spawnFinalBoss(camera);
+      }
+    } else if (activeBoss !== null) {
+      this.pendingAdvance = { eraIndex: nextIndex, final: false };
+    } else {
+      // Enemy pool exhausted: never deadlock the era clock.
       this.advanceToEra(nextIndex);
-      currentDuration = this.getEraDurationMs(this.currentEraIndex);
     }
 
     this.syncStatusSnapshot();
+  }
+
+  private spawnFinalBoss(camera: Phaser.Cameras.Scene2D.Camera): void {
+    const lastEra = this.erasData.eras[this.erasData.eras.length - 1];
+    this.finalBossSpawned = true;
+    const finalBoss = this.waveSystem.spawnBoss(lastEra.bossId, camera, true);
+    if (finalBoss) {
+      this.scene.game.events.emit(GAME_EVENTS.BOSS_SPAWNED, {
+        name: finalBoss.name,
+        isFinalBoss: true,
+      });
+    }
   }
 
   public reset(fastMode: boolean): void {
@@ -261,6 +310,8 @@ export class EraSystem {
     this.currentEraIndex = 0;
     this.eraElapsedMs = 0;
     this.finalBossSpawned = false;
+    this.bossFightElapsedMs = 0;
+    this.pendingAdvance = null;
     this.transitionRemainingMs = 0;
 
     const firstEra = this.erasData.eras[0];
@@ -276,6 +327,7 @@ export class EraSystem {
   private advanceToEra(nextIndex: number): void {
     this.currentEraIndex = nextIndex;
     const era = this.erasData.eras[nextIndex];
+    this.pendingAdvance = null;
 
     this.gameState.unlockEra(era.id, nextIndex, era.name);
     this.waveSystem.setEraWaveConfig(era.enemyIds, era.spawnIntervalMs, era.enemiesPerSpawn);
@@ -367,7 +419,7 @@ export class EraSystem {
     for (let i = 0; i < this.currentEraIndex; i += 1) {
       completed += this.getEraDurationMs(i);
     }
-    return completed + this.eraElapsedMs;
+    return completed + this.eraElapsedMs + this.bossFightElapsedMs;
   }
 
   private syncStatusSnapshot(): void {
@@ -400,6 +452,7 @@ export class EraSystem {
     this.statusSnapshot.hpScale = scaling.hpScale;
     this.statusSnapshot.speedScale = scaling.speedScale;
     this.statusSnapshot.finalBossActive = this.finalBossSpawned;
+    this.statusSnapshot.bossGateActive = this.pendingAdvance !== null;
   }
 
   private toPaletteState(era: EraConfig): PaletteState {
