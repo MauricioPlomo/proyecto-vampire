@@ -193,6 +193,11 @@ export class MenuScene extends Phaser.Scene {
     this.rebuildLayout();
     // Ambient loop: the scheduler waits for the first user gesture before audio starts.
     this.audioSystem?.startMusic('stone');
+    // Autoplay policies keep the context suspended until a gesture: resume it
+    // here as well, so menu music starts on the first click or key press.
+    const resumeAudio = (): void => this.audioSystem?.unlock();
+    this.input.once(Phaser.Input.Events.POINTER_DOWN, resumeAudio);
+    this.input.keyboard?.once(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, resumeAudio);
 
     const keyboard = this.input.keyboard;
     if (keyboard) {

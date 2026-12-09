@@ -40,8 +40,10 @@ export class AudioSystem {
   private gemStreak = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
-  private readonly masterVolume = 0.22;
-  private readonly musicVolume = 0.11;
+  private readonly masterVolume = 0.24;
+  // The music bus carries the whole loop, so it needs a real level: at 0.11 the
+  // per-note envelopes were inaudible next to the SFX bus.
+  private readonly musicVolume = 0.6;
 
   private readonly onUserGesture = (): void => {
     this.unlock();
@@ -114,8 +116,25 @@ export class AudioSystem {
     }
 
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
+      // Browsers keep the context suspended until a gesture; resync the music
+      // scheduler right after resuming so the era loop starts on that gesture.
+      void this.ctx
+        .resume()
+        .then(() => this.syncMusicAfterResume())
+        .catch(() => {});
+      return;
     }
+
+    this.syncMusicAfterResume();
+  }
+
+  /** Restarts the music clock from "now" once the audio context is running. */
+  private syncMusicAfterResume(): void {
+    if (!this.ctx || !this.musicRunning) {
+      return;
+    }
+    // Never schedule notes in the past after a long suspension.
+    this.musicNextTime = Math.max(this.musicNextTime, this.ctx.currentTime + 0.06);
   }
 
   public playShoot(weaponId: string): void {
@@ -436,6 +455,7 @@ export class AudioSystem {
 
     this.musicEraId = MUSIC_SCALES[eraId] ? eraId : 'stone';
     if (this.musicRunning) {
+      this.syncMusicAfterResume();
       return;
     }
 
@@ -500,7 +520,7 @@ export class AudioSystem {
     const freq = scale.root * 2 ** (interval / 12) * (octave / 2);
 
     // Soft triangle arpeggio.
-    this.triggerTone(ctx, 'triangle', freq, freq * 1.005, 0.19, 0.05, time, this.musicGain);
+    this.triggerTone(ctx, 'triangle', freq, freq * 1.005, 0.19, 0.16, time, this.musicGain);
 
     // Sub bass every four steps.
     if (step % 4 === 0) {
@@ -510,7 +530,7 @@ export class AudioSystem {
         scale.root / 2,
         scale.root / 2,
         0.55,
-        0.09,
+        0.2,
         time,
         this.musicGain,
       );
@@ -519,8 +539,8 @@ export class AudioSystem {
     // Wide pad every eight steps: root + fifth, slowly decaying.
     if (step % 8 === 0) {
       const fifth = scale.root * 2 ** (7 / 12);
-      this.triggerTone(ctx, 'sine', scale.root, scale.root, 1.6, 0.035, time, this.musicGain);
-      this.triggerTone(ctx, 'sine', fifth, fifth, 1.5, 0.022, time + 0.02, this.musicGain);
+      this.triggerTone(ctx, 'sine', scale.root, scale.root, 1.6, 0.08, time, this.musicGain);
+      this.triggerTone(ctx, 'sine', fifth, fifth, 1.5, 0.05, time + 0.02, this.musicGain);
     }
   }
 

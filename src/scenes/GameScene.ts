@@ -387,6 +387,11 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.audioSystem?.startMusic(firstEra.id);
+    // The run may start before the browser grants audio; the first in-game
+    // input resumes the context and restarts the era loop clock.
+    const resumeAudio = (): void => this.audioSystem?.unlock();
+    this.input.once(Phaser.Input.Events.POINTER_DOWN, resumeAudio);
+    this.input.keyboard?.once(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, resumeAudio);
 
     this.gridSystem.update(camera);
     this.registry.set(REGISTRY_KEYS.PLAYER_POSITION, this.playerPositionState);

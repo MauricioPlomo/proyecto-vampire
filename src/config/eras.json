@@ -46,7 +46,7 @@
       "playerSpritePath": "public/assets/entities/player_medieval.png",
       "enemyIds": ["medieval_imp", "medieval_knight", "medieval_crossbowman", "medieval_lancer"],
       "bossId": "boss_medieval",
-      "unlockWeaponIds": ["crossbow"],
+      "unlockWeaponIds": ["crossbow", "aura_medieval"],
       "spawnIntervalMs": 680,
       "enemiesPerSpawn": 3
     },
@@ -70,7 +70,7 @@
       "playerSpritePath": "public/assets/entities/player_future.png",
       "enemyIds": ["future_drone", "future_titan", "future_sniper", "future_striker"],
       "bossId": "boss_future",
-      "unlockWeaponIds": ["laser"],
+      "unlockWeaponIds": ["laser", "chain_future"],
       "spawnIntervalMs": 560,
       "enemiesPerSpawn": 4
     }

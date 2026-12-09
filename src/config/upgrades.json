@@ -1,8 +1,8 @@
 {
   "rarityWeights": {
-    "common": 70,
-    "rare": 25,
-    "legendary": 5
+    "common": 72,
+    "rare": 22,
+    "legendary": 6
   },
   "chestRarityWeights": {
     "common": 10,
@@ -127,7 +127,8 @@
       "rarity": "rare",
       "stat": "unlockWeapon",
       "value": 1,
-      "weaponId": "aura_medieval"
+      "weaponId": "aura_medieval",
+      "eraId": "medieval"
     },
     {
       "id": "unlock_chain_future",
@@ -136,7 +137,8 @@
       "rarity": "legendary",
       "stat": "unlockWeapon",
       "value": 1,
-      "weaponId": "chain_future"
+      "weaponId": "chain_future",
+      "eraId": "future"
     },
     {
       "id": "extra_projectile_legendary",

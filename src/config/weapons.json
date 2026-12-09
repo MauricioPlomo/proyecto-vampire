@@ -98,7 +98,7 @@
     "lifetimeMs": 0,
     "pierce": 0,
     "chainCount": 4,
-    "chainRange": 235
+    "chainRange": 195
   },
   "obsidian_rail": {
     "id": "obsidian_rail",
@@ -145,7 +145,7 @@
     "lifetimeMs": 0,
     "pierce": 0,
     "chainCount": 7,
-    "chainRange": 290,
+    "chainRange": 245,
     "orbitRadius": 92,
     "orbitCount": 3,
     "orbitSpeed": 3.1,

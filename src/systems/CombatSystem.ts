@@ -571,7 +571,10 @@ export class CombatSystem {
       current = next;
     }
 
-    this.fxSystem?.lightning(points, color, 170);
+    // The shorter chain ranges in weapons.json keep the bolt from clearing
+    // enemies that are still off-screen, and the zap sells each chain volley.
+    this.audioSystem?.playChainZap();
+    this.fxSystem?.lightning(points, color, 190);
   }
 
   /** Positions orbital shards and applies their contact damage with per-enemy cooldown. */

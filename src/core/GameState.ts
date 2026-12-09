@@ -8,6 +8,13 @@ import type {
 
 const RARITY_ORDER: UpgradeRarity[] = ['common', 'rare', 'legendary'];
 
+/** Fallback level-up odds: mostly common cards, legendaries stay rare. */
+const DEFAULT_RARITY_WEIGHTS: Record<UpgradeRarity, number> = {
+  common: 72,
+  rare: 22,
+  legendary: 6,
+};
+
 export interface StatCaps {
   maxMagnetMultiplier: number;
   maxHpCap: number;
@@ -257,17 +264,18 @@ export class GameState {
   }
 
   /**
-   * Picks `count` distinct, eligible upgrades guaranteeing a rarity spread:
-   * with three cards this always deals one common, one rare and one legendary
-   * (shuffled), so every level-up shows exactly one card of each rarity and
-   * never repeats an upgrade id. Missing rarities are backfilled from the
-   * remaining pool and then from `repeatable` upgrades so `count` is guaranteed.
+   * Picks `count` distinct, eligible upgrades by rolling each card's rarity
+   * against the configured weights (`rarityWeights` on level-up, the stronger
+   * `chestRarityWeights` on boss chests), so legendaries are no longer handed
+   * out once per level. Rarities whose bucket is exhausted are re-normalized
+   * away instead of forcing a card of that rarity, and `repeatable` upgrades
+   * only backfill as a last resort; ids never repeat inside a single roll.
    */
   public rollUpgradeChoices(
     count: number,
     config: UpgradesDataConfig,
     rng: () => number = Math.random,
-    _weightsOverride?: Record<UpgradeRarity, number>,
+    weightsOverride?: Record<UpgradeRarity, number>,
   ): UpgradeConfig[] {
     const buckets: Record<UpgradeRarity, UpgradeConfig[]> = {
       common: [],
@@ -281,16 +289,13 @@ export class GameState {
       if (!this.isUpgradeEligible(upgrade)) {
         continue;
       }
-      // Repeatables also live in their rarity bucket so a run always keeps at
-      // least one candidate per rarity even after unique cards are exhausted.
+      buckets[upgrade.rarity].push(upgrade);
       if (upgrade.repeatable) {
         repeatablePool.push(upgrade);
-        buckets[upgrade.rarity].push(upgrade);
-      } else {
-        buckets[upgrade.rarity].push(upgrade);
       }
     }
 
+    const weights = weightsOverride ?? config.rarityWeights ?? DEFAULT_RARITY_WEIGHTS;
     const picked: UpgradeConfig[] = [];
     const pickedIds = new Set<string>();
 
@@ -298,47 +303,43 @@ export class GameState {
       if (pool.length === 0) {
         return undefined;
       }
-      const idx = Math.floor(rng() * pool.length);
+      const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
       return pool.splice(idx, 1)[0];
     };
 
-    // One card per rarity, in a shuffled order, so the spread is never positional.
-    const plan: UpgradeRarity[] = [];
-    for (let i = 0; i < count; i += 1) {
-      plan.push(RARITY_ORDER[i % RARITY_ORDER.length]);
-    }
-    for (let i = plan.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(rng() * (i + 1));
-      const swap = plan[i];
-      plan[i] = plan[j];
-      plan[j] = swap;
-    }
-
-    for (let i = 0; i < plan.length && picked.length < count; i += 1) {
-      const chosen = takeRandom(buckets[plan[i]]);
-      if (chosen) {
-        picked.push(chosen);
-        pickedIds.add(chosen.id);
+    // Roll among the rarities that still have cards and re-normalize their
+    // weights, so an empty bucket never feeds a forced slot.
+    const rollRarity = (): UpgradeRarity | null => {
+      const eligible = RARITY_ORDER.filter((rarity) => buckets[rarity].length > 0);
+      if (eligible.length === 0) {
+        return null;
       }
-    }
 
-    // Backfill any missing slot with a card of another rarity.
-    while (picked.length < count) {
-      const remaining = [...buckets.common, ...buckets.rare, ...buckets.legendary];
-      if (remaining.length === 0) {
-        break;
+      let total = 0;
+      for (let i = 0; i < eligible.length; i += 1) {
+        total += Math.max(0, weights[eligible[i]] ?? 0);
       }
-      const index = Math.floor(rng() * remaining.length);
-      const chosen = remaining[index];
-      for (let r = 0; r < RARITY_ORDER.length; r += 1) {
-        const bucket = buckets[RARITY_ORDER[r]];
-        const at = bucket.indexOf(chosen);
-        if (at !== -1) {
-          bucket.splice(at, 1);
-          break;
+      if (total <= 0) {
+        return eligible[Math.min(eligible.length - 1, Math.floor(rng() * eligible.length))];
+      }
+
+      let roll = rng() * total;
+      for (let i = 0; i < eligible.length; i += 1) {
+        roll -= Math.max(0, weights[eligible[i]] ?? 0);
+        if (roll < 0) {
+          return eligible[i];
         }
       }
-      if (!pickedIds.has(chosen.id)) {
+      return eligible[eligible.length - 1];
+    };
+
+    for (let i = 0; i < count; i += 1) {
+      const rarity = rollRarity();
+      if (!rarity) {
+        break;
+      }
+      const chosen = takeRandom(buckets[rarity]);
+      if (chosen) {
         picked.push(chosen);
         pickedIds.add(chosen.id);
       }

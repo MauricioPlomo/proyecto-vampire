@@ -94,7 +94,11 @@ export class FxSystem {
     }
 
     for (let i = 0; i < 6; i += 1) {
-      const bolt = scene.add.graphics().setDepth(9.6).setVisible(false);
+      const bolt = scene.add
+        .graphics()
+        .setDepth(9.6)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false);
       this.bolts.push(bolt);
     }
   }
@@ -256,7 +260,11 @@ export class FxSystem {
     });
   }
 
-  /** Jagged lightning polyline used by chain weapons, with a soft glow pass. */
+  /**
+   * Jagged lightning used by chain weapons: every jump is subdivided into a
+   * random zigzag and drawn additively with a colored halo plus a bright white
+   * core, with an impact flash on each struck enemy.
+   */
   public lightning(points: { x: number; y: number }[], color: number, durationMs = 150): void {
     if (points.length < 2) {
       return;
@@ -266,18 +274,42 @@ export class FxSystem {
     this.scene.tweens.killTweensOf(g);
     g.clear().setAlpha(1).setVisible(true);
 
-    const drawPath = (width: number, alpha: number): void => {
-      g.lineStyle(width, color, alpha);
+    const path = buildJaggedPath(points);
+    const stroke = (width: number, strokeColor: number, strokeAlpha: number): void => {
+      g.lineStyle(width, strokeColor, strokeAlpha);
       g.beginPath();
-      g.moveTo(points[0].x, points[0].y);
-      for (let i = 1; i < points.length; i += 1) {
-        g.lineTo(points[i].x, points[i].y);
+      g.moveTo(path[0].x, path[0].y);
+      for (let i = 1; i < path.length; i += 1) {
+        g.lineTo(path[i].x, path[i].y);
       }
       g.strokePath();
     };
 
-    drawPath(7, 0.18);
-    drawPath(2.4, 0.95);
+    // Outer halo in the weapon color, then a white-hot core.
+    stroke(11, color, 0.14);
+    stroke(5.5, color, 0.5);
+    stroke(1.8, 0xffffff, 1);
+
+    // Impact flash on every jump; the first point is the player's barrel.
+    for (let i = 1; i < points.length; i += 1) {
+      const strike = points[i];
+      g.fillStyle(color, 0.28);
+      g.fillCircle(strike.x, strike.y, 15);
+      g.fillStyle(0xffffff, 0.92);
+      g.fillCircle(strike.x, strike.y, 4.5);
+      g.lineStyle(2, 0xffffff, 0.75);
+      g.lineBetween(strike.x - 12, strike.y, strike.x + 12, strike.y);
+      g.lineBetween(strike.x, strike.y - 12, strike.x, strike.y + 12);
+
+      this.burst(strike.x, strike.y, 3, color, {
+        speedMin: 50,
+        speedMax: 170,
+        sizeMin: 2,
+        sizeMax: 4,
+        lifeMs: 220,
+        drag: 3.6,
+      });
+    }
 
     this.scene.tweens.add({
       targets: g,
@@ -318,6 +350,44 @@ export class FxSystem {
     this.cursor = (this.cursor + 1) % this.particles.length;
     return fallback ?? null;
   }
+}
+
+/**
+ * Subdivides a multi-point path into a random zigzag; the offset tapers to
+ * zero at both endpoints so the bolt still connects origin and target.
+ */
+function buildJaggedPath(points: { x: number; y: number }[]): { x: number; y: number }[] {
+  const path: { x: number; y: number }[] = [{ x: points[0].x, y: points[0].y }];
+
+  for (let i = 1; i < points.length; i += 1) {
+    const from = points[i - 1];
+    const to = points[i];
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) {
+      path.push({ x: to.x, y: to.y });
+      continue;
+    }
+
+    const nx = -dy / length;
+    const ny = dx / length;
+    const segments = Math.max(3, Math.min(12, Math.round(length / 24)));
+    for (let s = 1; s <= segments; s += 1) {
+      const t = s / segments;
+      if (s === segments) {
+        path.push({ x: to.x, y: to.y });
+        break;
+      }
+      const offset = (Math.random() * 2 - 1) * length * 0.2 * Math.sin(Math.PI * t);
+      path.push({
+        x: from.x + dx * t + nx * offset,
+        y: from.y + dy * t + ny * offset,
+      });
+    }
+  }
+
+  return path;
 }
 
 /** Particle counts are resolution independent, but sizes look better on HiDPI. */

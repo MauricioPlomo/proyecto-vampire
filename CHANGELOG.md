@@ -2,6 +2,22 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 23:20 — Rarezas reales, armas por era, relámpago quebrado y música audible
+### Añadido
+- `FxSystem.buildJaggedPath`: relámpago de varios segmentos aleatorios por salto, con doble trazo aditivo (halo de color + núcleo blanco) y destello de impacto en cada enemigo alcanzado.
+- Reanudación explícita del audio en el primer gesto de `MenuScene` y `GameScene`, con resincronización del reloj musical al pasar el `AudioContext` a `running`.
+
+### Modificado
+- `GameState.rollUpgradeChoices`: vuelve a seleccionar rarezas por peso real y elimina el reparto garantizado de una común, una rara y una legendaria; mantiene el bloqueo de ids repetidos en la misma tirada.
+- `upgrades.json`: `rarityWeights` a `72/22/6` (los cofres conservan `10/55/35`); `aura_medieval` queda para la Era Medieval y `chain_future` para la Era del Futuro, de modo que la Era de Piedra solo ofrece armas primitivas.
+- `weapons.json`: radio de salto de la cadena reducido (`chain_future` 235 → 195, `chrono_storm` 290 → 245) para no limpiar enemigos fuera de pantalla.
+- `AudioSystem`: bus de música a `0.6` con envolventes de arpegio, bajo y pad reforzadas; el volumen queda por debajo de los SFX y respeta el silencio.
+- `CombatSystem.fireChain`: encadena el sonido eléctrico `playChainZap` con el nuevo relámpago.
+- `tests/core.test.ts`: cubre el reparto ponderado, la re-normalización al agotarse una rareza y los pesos de cofre.
+
+### Corregido
+- La música procedural apenas se oía: el bus musical multiplicaba envolventes ya mínimas y el contexto podía seguir suspendido si la partida arrancaba antes de un gesto.
+
 ## 2026-12-09 22:10 — Sello de era por jefe, guardado agrupado y silencio unificado
 ### Añadido
 - `AGENTS.md` con las reglas obligatorias de verificación, documentación, commit y push del repositorio.

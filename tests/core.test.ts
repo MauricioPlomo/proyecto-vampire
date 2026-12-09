@@ -46,7 +46,7 @@ function createUpgrade(partial: Partial<UpgradeConfig> & Pick<UpgradeConfig, 'id
 function createUpgradesConfig(upgrades: UpgradeConfig[]): UpgradesDataConfig {
   const style = { label: 'x', borderColor: '#ffffff', badgeColor: '#000000' };
   return {
-    rarityWeights: { common: 70, rare: 25, legendary: 5 },
+    rarityWeights: { common: 72, rare: 22, legendary: 6 },
     chestRarityWeights: { common: 10, rare: 55, legendary: 35 },
     rarityColors: { common: style, rare: style, legendary: style },
     upgrades,
@@ -99,7 +99,7 @@ describe('GameState', () => {
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
   });
 
-  it('deals exactly one card of each rarity and never repeats an upgrade', () => {
+  it('rolls rarities by configured weight instead of guaranteeing one of each', () => {
     const state = new GameState(100);
     const config = createUpgradesConfig([
       createUpgrade({ id: 'c1', rarity: 'common' }),
@@ -110,16 +110,33 @@ describe('GameState', () => {
       createUpgrade({ id: 'l2', rarity: 'legendary' }),
     ]);
 
-    for (let attempt = 0; attempt < 25; attempt += 1) {
-      const picks = state.rollUpgradeChoices(3, config);
-      expect(picks).toHaveLength(3);
-      expect(picks.map((pick) => pick.rarity).sort()).toEqual([
-        'common',
-        'legendary',
-        'rare',
-      ]);
-      expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
-    }
+    // rng 0 lands on the heaviest rarity every time: both commons, then the
+    // weights re-normalize over the rarities that still have cards.
+    const picks = state.rollUpgradeChoices(3, config, () => 0);
+
+    expect(picks.map((pick) => pick.rarity)).toEqual(['common', 'common', 'rare']);
+    expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+
+  it('honors weight overrides such as the richer chest table', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'c1', rarity: 'common' }),
+      createUpgrade({ id: 'r1', rarity: 'rare' }),
+      createUpgrade({ id: 'r2', rarity: 'rare' }),
+      createUpgrade({ id: 'l1', rarity: 'legendary' }),
+    ]);
+
+    const legendaryOnly = state.rollUpgradeChoices(1, config, () => 0, {
+      common: 0,
+      rare: 0,
+      legendary: 100,
+    });
+    expect(legendaryOnly[0]?.rarity).toBe('legendary');
+
+    // 0.5 of the chest table (10 common / 55 rare / 35 legendary) is rare.
+    const chestRoll = state.rollUpgradeChoices(1, config, () => 0.5, config.chestRarityWeights);
+    expect(chestRoll[0]?.rarity).toBe('rare');
   });
 
   it('still fills three cards when a rarity has no eligible option', () => {

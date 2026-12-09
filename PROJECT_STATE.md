@@ -24,20 +24,20 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
   - Proyectil: `stone`, `crossbow`, `laser`, `obsidian_rail`, `plague_reaper`.
   - Orbital: `orbit_stone`. Aura: `aura_medieval`. Cadena: `chain_future`, `chrono_storm`.
 - **`fusions.json`** (`FusionConfig[]`): `id`, `name`, `description`, `requires:[a,b]`, `weaponId`. Pares: `stone+laser→obsidian_rail`, `crossbow+aura_medieval→plague_reaper`, `orbit_stone+chain_future→chrono_storm`.
-- **`upgrades.json`**: rarezas, colores, cartas de estadística y `unlockWeapon` (`crossbow`, `laser`, `orbit_stone`, `aura_medieval`, `chain_future`); repetibles por rareza (`legendary_overflow` garantiza siempre una legendaria).
+- **`upgrades.json`**: pesos de rareza reales (`72/22/6` al subir, `10/55/35` en cofres), colores, cartas de estadística y `unlockWeapon` por era (`orbit_stone` primitiva; `crossbow` y `aura_medieval` medieval; `laser` y `chain_future` futuro); repetibles por rareza. Sin reparto forzado de una carta por rareza.
 - **`enemies.json`**: arquetipos y stats; el tamaño visual se multiplica por `ENEMY_VISUAL_SCALE = 1.18` en `Enemy` (el radio de colisión no cambia).
 - **`pickups.json` / `eras.json` / `metaUpgrades.json`**: sin cambios de esquema; escenografía por era en `era.obstacles`.
 
 ## Sistemas implementados
-- **Core**: `ObjectPool` O(1), `SpatialGrid` distancia², `GameState` (XP `7/7..70/escalado`, multiplicadores con topes, frenesí, `rollUpgradeChoices` con reparto garantizado de rarezas y sin ids repetidos), `records` (`computeRunScore = segundos + kills*3 + nivel*25 + era*120`, ×2.2 al ganar).
+- **Core**: `ObjectPool` O(1), `SpatialGrid` distancia², `GameState` (XP `7/7..70/escalado`, multiplicadores con topes, frenesí, `rollUpgradeChoices` ponderado por `rarityWeights`/`chestRarityWeights` y sin ids repetidos), `records` (`computeRunScore = segundos + kills*3 + nivel*25 + era*120`, ×2.2 al ganar).
 - **Entidades**: `Player` (sprite por era, `computeWalkPose`/`computeIdlePose`, lean ±0.075 rad, squash al recibir daño y pulso al disparar, contorno oscuro + borde cian + sombra); `Enemy` (`syncSprite` con caminar/idle/hit squash/pop de aparición, `flipX`, sin giro hacia el jugador, contorno + borde claro + sombra, telegráfico y escalado de evento); `Projectile` (rotación por dirección de vuelo), `XPGem`, `Coin`, `Chest`, `BreakableProp`, `WorldPickup`, `FloatingDamageText`.
-- **`CombatSystem`**: proyectiles en abanico, orbitales con daño por contacto y cooldown por enemigo, aura de área por tick, cadena que salta entre enemigos dibujando rayos; daño centralizado en `applyEnemyDamage` (número, chispa, knockback, sonido, explosión y `playKill`).
+- **`CombatSystem`**: proyectiles en abanico, orbitales con daño por contacto y cooldown por enemigo, aura de área por tick, cadena que salta entre enemigos con relámpago quebrado aditivo (halo de color + núcleo blanco) y destello por salto; daño centralizado en `applyEnemyDamage` (número, chispa, knockback, sonido, explosión y `playKill`).
 - **`FxSystem`**: pool fijo de 200 sprites aditivos + anillos y rayos; partículas manuales, estelas, fogonazo, chispas, muertes y anillos de aura/fusión.
 - **`ObstacleSystem`**: chunks deterministas de 512 px; rocas como formaciones de polígonos irregulares con facetas, grietas y guijarros; ruinas de ladrillo con borde roto; barreras con esquinas y núcleo; esfera segura de 210 px y dibujo solo de chunks visibles.
 - **`PickupSystem`**: props, cofres, pickups, gemas y monedas; `isSpawnBlocked` empuja cualquier rompible fuera de rocas/muros (inicial, periódico y debug).
 - **`WaveSystem`**: spawns fuera de cámara con margen `1/zoom`, pesos por arquetipo, reciclaje por distancia², eventos 35–45 s, jefes; sin spawns dentro de la escenografía y como máximo un jefe vivo (`spawnBoss` rechaza duplicados).
 - **`EraSystem`**: reloj de 3 eras, paletas con crossfade, jefes por era y final, escalado de dificultad; al agotarse el reloj aparece el jefe y el avance queda sellado (`bossGateActive`) hasta derrotarlo, con el tiempo de espera contado para la puntuación; emite `ERA_CHANGED` (música y fusiones reaccionan).
-- **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión y récord. Silencio único (`setMuted`/`toggleMute`): baja las ganancias de música y efectos, y al silenciar omite la programación de notas.
+- **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead que se reanuda en el primer gesto con volumen equilibrado frente a los SFX) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión y récord. Silencio único (`setMuted`/`toggleMute`): baja las ganancias de música y efectos, y al silenciar omite la programación de notas.
 - **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja y `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`), `submitRun`, saneado y migración desde saves v1; `addCoins` agrupa el volcado cada `1500 ms` y `flush()` fuerza escritura inmediata (pausa, tienda, fin de partida).
 - **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, pausa, 3 cartas, cofres, joystick), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
 
@@ -49,7 +49,7 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
 - Deploy automático a GitHub Pages en cada push a `main`.
 
 ## Pendientes
-- [ ] Prueba visual/interactiva en navegador: nuevo zoom 1.71×, contornos, rocas, música y las 6 armas.
+- [ ] Prueba visual/interactiva en navegador: relámpago en zigzag, música al primer gesto, probabilidades de rareza y las 6 armas.
 - [ ] Balance de armas nuevas y fusiones (orbitales/cadena pueden dominar el late game).
 - [ ] Atlas de frames para jugador y jefes (hoy animación procedural).
 - [ ] Mecánicas de `APUNTES.txt`: escuadrón evolutivo y núcleo civilizatorio en `(0, 0)`.
