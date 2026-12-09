@@ -2,6 +2,17 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 01:10 — Ulti equilibrada, medallón táctil y zoom progresivo
+### Añadido
+- `core/ultimate`: el Cataclismo limita el daño a jefes al 22% de su vida máxima, aplica empuje reducido (420) y destruye todos los proyectiles enemigos en pantalla.
+- `AudioSystem.playUltiReady`: arpegio cristalino de cuatro notas cuando el medallón llega al 100%.
+- Tutorial único de la Ulti con `SaveSystem.hasSeenUltiTutorial`: aviso flotante sobre el botón la primera vez que carga, oculto al usarla por primera vez.
+- `core/cameraZoom`: curva suave de alejamiento por nivel (1,0× en nivel 1 → 0,82× desde nivel 20) con suelo combinado de 0,75×.
+- Tests de tope de daño de la Ulti, curva de zoom y persistencia del tutorial; `npm test` pasa a 38/38.
+### Modificado
+- Medallón de la Ulti a 74 px con icono de relámpago, porcentaje y tecla `[E]`, destello continuo dorado/cian y pulso al 100%.
+- `GameScene` combina el zoom táctico de jefe/evento con el zoom por nivel sin bajar de 0,75×.
+
 ## 2026-12-10 00:45 — Jefes con patrones propios, arena despejada y orbitales destructivos
 ### Añadido
 - Ataques exclusivos por jefe con aviso rojo/naranja en el suelo de 850 ms: Titán de Obsidiana (Golpe Sísmico y Lluvia de Magma), Señor de la Plaga (Nova de Esporas con 2 huecos y Charcos Malditos con 3 diablillos) y Núcleo Omega (Barrido Láser de 120° y Descarga de Misiles en cruz).

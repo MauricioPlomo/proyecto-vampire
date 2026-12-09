@@ -34,7 +34,12 @@
     "designWidth": 1120,
     "designHeight": 630,
     "minViewportScale": 1.0,
-    "maxViewportScale": 2.2
+    "maxViewportScale": 2.2,
+    "levelZoomStart": 1,
+    "levelZoomEnd": 0.82,
+    "levelZoomStartLevel": 1,
+    "levelZoomEndLevel": 20,
+    "minCombinedZoom": 0.75
   },
   "player": {
     "spawnX": 0,

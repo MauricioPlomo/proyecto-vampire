@@ -16,6 +16,8 @@ export interface SaveData {
   metaUpgrades: Record<string, number>;
   record: RunRecord;
   settings: UserSettings;
+  /** First-time Cataclismo tutorial, shown once the meter first fills. */
+  hasSeenUltiTutorial: boolean;
 }
 
 export interface StorageLike {
@@ -181,6 +183,19 @@ export class SaveSystem {
     return bonuses;
   }
 
+  public hasSeenUltiTutorial(): boolean {
+    return this.data.hasSeenUltiTutorial;
+  }
+
+  /** Marks the one-time Ulti tutorial as read and persists it immediately. */
+  public markUltiTutorialSeen(): void {
+    if (this.data.hasSeenUltiTutorial) {
+      return;
+    }
+    this.data.hasSeenUltiTutorial = true;
+    this.flush();
+  }
+
   public resetSave(): void {
     this.data = this.createEmptySave();
     this.flush();
@@ -323,6 +338,7 @@ export class SaveSystem {
       metaUpgrades: cleanUpgrades,
       record,
       settings: this.sanitizeSettings(raw?.settings),
+      hasSeenUltiTutorial: raw?.hasSeenUltiTutorial === true,
     };
   }
 
@@ -333,6 +349,7 @@ export class SaveSystem {
       metaUpgrades: {},
       record: createEmptyRecord(),
       settings: { ...DEFAULT_USER_SETTINGS },
+      hasSeenUltiTutorial: false,
     };
   }
 

@@ -15,6 +15,7 @@ import {
   recordOrbitHit,
   shouldApplyOrbitHit,
 } from '../core/orbitHits';
+import { computeUltimateDamage, computeUltimateKnockback } from '../core/ultimate';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
 import type {
@@ -166,7 +167,8 @@ export class CombatSystem {
 
   /**
    * Cataclismo Cronológico: consumes the full Ulti meter and tears through every
-   * enemy on screen, with a heavy percentage hit on bosses and radial knockback.
+   * enemy on screen. Bosses lose at most 22% of their max HP per cast, take a
+   * reduced shove, and every enemy projectile on screen is wiped out.
    */
   public triggerUltimate(player: Player): boolean {
     if (!this.gameState.consumeUltimate()) {
@@ -185,8 +187,21 @@ export class CombatSystem {
         continue;
       }
       const dir = normalizeVector(enemy.x - player.x, enemy.y - player.y);
-      const damage = enemy.isBoss ? Math.max(flatDamage, enemy.maxHp * 0.35) : flatDamage;
-      this.applyEnemyDamage(enemy, damage, '#8ff5ea', dir.x, dir.y, 1150);
+      const damage = computeUltimateDamage(flatDamage, enemy.maxHp, enemy.isBoss);
+      this.applyEnemyDamage(
+        enemy,
+        damage,
+        '#8ff5ea',
+        dir.x,
+        dir.y,
+        computeUltimateKnockback(enemy.isBoss),
+      );
+    }
+
+    // The shockwave also clears the bullet hell so the cast always feels safe.
+    const enemyProjectiles = this.enemyProjectilePool.active;
+    for (let i = enemyProjectiles.length - 1; i >= 0; i -= 1) {
+      this.enemyProjectilePool.releaseAt(i);
     }
 
     this.fxSystem?.ultimateShockwave(player.x, player.y, radius, color);

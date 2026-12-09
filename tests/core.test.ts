@@ -16,8 +16,10 @@ import {
   resolveCircleFromRect,
   type ObstacleRect,
 } from '../src/core/obstacles';
+import { combineCameraZoom, computeLevelZoomMultiplier } from '../src/core/cameraZoom';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import { collectOrbitPropHits, pruneOrbitHits } from '../src/core/orbitHits';
+import { ULTIMATE_BOSS_MAX_HP_RATIO, computeUltimateDamage } from '../src/core/ultimate';
 import {
   getActiveEnemyCap,
   getAvailableSpawnSlots,
@@ -689,5 +691,55 @@ describe('era boss gate', () => {
     expect(era.statusSnapshot.eraIndex).toBe(1);
     expect(era.statusSnapshot.bossGateActive).toBe(false);
     expect(state.unlockedEras.has('medieval')).toBe(true);
+  });
+});
+
+describe('ultimate boss balance', () => {
+  it('caps boss damage at 22% of max HP while mobs take the full hit', () => {
+    expect(ULTIMATE_BOSS_MAX_HP_RATIO).toBe(0.22);
+    expect(computeUltimateDamage(5000, 10_000, true)).toBe(2200);
+    expect(computeUltimateDamage(5000, 2000, true)).toBe(440);
+    expect(computeUltimateDamage(5000, 10_000, false)).toBe(5000);
+  });
+
+  it('never turns a small flat hit into extra boss damage', () => {
+    expect(computeUltimateDamage(620, 10_000, true)).toBe(620);
+    expect(computeUltimateDamage(0, 10_000, true)).toBe(0);
+  });
+});
+
+describe('progressive camera zoom', () => {
+  const cameraCfg = gameConfig.camera;
+
+  it('starts at 1x and reaches 0.82x from level 20 onward', () => {
+    expect(computeLevelZoomMultiplier(1, cameraCfg)).toBeCloseTo(1);
+    expect(computeLevelZoomMultiplier(20, cameraCfg)).toBeCloseTo(0.82);
+    expect(computeLevelZoomMultiplier(45, cameraCfg)).toBeCloseTo(0.82);
+  });
+
+  it('pulls back smoothly between the configured levels', () => {
+    const mid = computeLevelZoomMultiplier(10, cameraCfg);
+    expect(mid).toBeLessThan(1);
+    expect(mid).toBeGreaterThan(0.82);
+  });
+
+  it('keeps the combined boss + level zoom above the safe floor', () => {
+    const levelZoom = computeLevelZoomMultiplier(20, cameraCfg);
+    expect(combineCameraZoom(cameraCfg.bossZoom, levelZoom, cameraCfg.minCombinedZoom)).toBeCloseTo(
+      0.75,
+    );
+    expect(combineCameraZoom(1, levelZoom, cameraCfg.minCombinedZoom)).toBeCloseTo(0.82);
+  });
+});
+
+describe('ultimate tutorial flag', () => {
+  it('is false on a fresh save and persists once marked', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'ulti-tutorial');
+
+    expect(save.hasSeenUltiTutorial()).toBe(false);
+    save.markUltiTutorialSeen();
+    expect(save.hasSeenUltiTutorial()).toBe(true);
+    expect(new SaveSystem(storage, 'ulti-tutorial').hasSeenUltiTutorial()).toBe(true);
   });
 });

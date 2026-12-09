@@ -10,6 +10,7 @@ import {
 } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import { GameState, ULTIMATE_CHARGE_PER_GEM } from '../core/GameState';
+import { combineCameraZoom, computeLevelZoomMultiplier } from '../core/cameraZoom';
 import { clamp, frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
 import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
@@ -669,7 +670,16 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const combatState = this.waveSystem.getTacticalCombatState();
-    const targetFactor = resolveTacticalZoomMultiplier(combatState, gameConfig.camera);
+    const tacticalTarget = resolveTacticalZoomMultiplier(combatState, gameConfig.camera);
+    const levelZoom = computeLevelZoomMultiplier(
+      this.gameState?.level ?? 1,
+      gameConfig.camera,
+    );
+    const targetFactor = combineCameraZoom(
+      tacticalTarget,
+      levelZoom,
+      gameConfig.camera.minCombinedZoom,
+    );
     const zoomStep = frameRateIndependentLerp(gameConfig.camera.zoomLerp, dtSeconds);
 
     if (Math.abs(targetFactor - this.tacticalZoomFactor) < 0.0005) {

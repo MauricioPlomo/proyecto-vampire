@@ -262,6 +262,24 @@ export class AudioSystem {
     }
   }
 
+  /**
+   * Crystalline, unmistakable chime when the Cataclismo meter hits 100%:
+   * a bright four-note arpeggio with a glassy octave sparkle.
+   */
+  public playUltiReady(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [1046.5, 1318.51, 1567.98, 2093.0];
+    for (let i = 0; i < notes.length; i += 1) {
+      const t = now + i * 0.075;
+      this.triggerTone(ctx, 'sine', notes[i], notes[i] * 1.004, 0.55, 0.12, t);
+      this.triggerTone(ctx, 'triangle', notes[i] * 2, notes[i] * 2, 0.32, 0.05, t + 0.012);
+    }
+    this.triggerNoiseBurst(ctx, 7200, 3200, 0.32, 0.16, 0.05, now);
+  }
+
   /** Rising charge sweep layered under the ~1.3 s era transformation. */
   public playEvolutionCharge(durationSec = 1.3): void {
     const ctx = this.readyContext();

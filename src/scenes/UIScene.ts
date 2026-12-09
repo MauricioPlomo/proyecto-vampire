@@ -179,12 +179,15 @@ export class UIScene extends Phaser.Scene {
   private ultimateButton?: Phaser.GameObjects.Container;
   private ultimateRing?: Phaser.GameObjects.Graphics;
   private ultimateGlow?: Phaser.GameObjects.Arc;
+  private ultimateHalo?: Phaser.GameObjects.Arc;
   private ultimateCaption?: Phaser.GameObjects.Text;
   private ultimatePercentText?: Phaser.GameObjects.Text;
   private ultimatePulseTween?: Phaser.Tweens.Tween;
+  private ultimateGlowTween?: Phaser.Tweens.Tween;
+  private ultimateTutorial?: Phaser.GameObjects.Container;
   private ultimateWasReady = false;
   private lastUltimatePercent = -1;
-  private readonly ultimateButtonSize = 72;
+  private readonly ultimateButtonSize = 74;
 
   private damageVignetteContainer?: Phaser.GameObjects.Container;
   private damageFlashTimerMs = 0;
@@ -248,9 +251,12 @@ export class UIScene extends Phaser.Scene {
     this.ultimateButton = undefined;
     this.ultimateRing = undefined;
     this.ultimateGlow = undefined;
+    this.ultimateHalo = undefined;
     this.ultimateCaption = undefined;
     this.ultimatePercentText = undefined;
     this.ultimatePulseTween = undefined;
+    this.ultimateGlowTween = undefined;
+    this.ultimateTutorial = undefined;
     this.ultimateWasReady = false;
     this.lastUltimatePercent = -1;
     this.settingsModal = undefined;
@@ -409,6 +415,7 @@ export class UIScene extends Phaser.Scene {
 
   private onPlayerDying(): void {
     this.isPlayerDying = true;
+    this.hideUltimateTutorial(false);
     this.clearModalsAndInputs();
     this.debugPanel?.destroy();
     this.debugPanel = undefined;
@@ -825,6 +832,10 @@ export class UIScene extends Phaser.Scene {
   private createUltimateButton(): void {
     this.ultimatePulseTween?.stop();
     this.ultimatePulseTween = undefined;
+    this.ultimateGlowTween?.stop();
+    this.ultimateGlowTween = undefined;
+    this.ultimateTutorial?.destroy();
+    this.ultimateTutorial = undefined;
     this.ultimateButton?.destroy();
 
     const { width, height, dpr } = getLogicalViewport(this.scale);
@@ -835,13 +846,17 @@ export class UIScene extends Phaser.Scene {
       .setDepth(215);
 
     const glow = this.add.circle(0, 0, size * 0.62, UI_THEME.gold, 0.1);
+    const halo = this.add
+      .circle(0, 0, size * 0.5, 0x000000, 0)
+      .setStrokeStyle(2, 0x8ff5ea, 0.9)
+      .setAlpha(0);
     const backdrop = this.add
       .circle(0, 0, size * 0.5, UI_THEME.voidBg, 0.94)
       .setStrokeStyle(1.5, UI_THEME.bronze, 0.75);
     const ring = this.add.graphics();
 
     const caption = this.add
-      .text(0, -size * 0.3, 'CATACLISMO', {
+      .text(0, -size * 0.33, 'CATACLISMO', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '8px',
         fontStyle: '700',
@@ -850,22 +865,28 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const keyLabel = this.add
-      .text(0, 3, 'E', {
-        fontFamily: UI_FONTS.DISPLAY,
-        fontSize: '20px',
-        fontStyle: '600',
-        color: UI_THEME.goldBrightHex,
-        resolution: dpr,
-      })
-      .setOrigin(0.5);
+    // Bolt/clock emblem keeps the Ulti readable even at a glance.
+    const bolt = this.add
+      .sprite(0, -size * 0.02, gameConfig.textures.boltKey)
+      .setDisplaySize(size * 0.3, size * 0.3)
+      .setTint(0xefc368);
 
     const percent = this.add
-      .text(0, size * 0.3, '0%', {
+      .text(0, size * 0.2, '0%', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '10px',
         fontStyle: '600',
         color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const keyLabel = this.add
+      .text(0, size * 0.35, '[E]', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '9px',
+        fontStyle: '700',
+        color: UI_THEME.goldBrightHex,
         resolution: dpr,
       })
       .setOrigin(0.5);
@@ -875,11 +896,12 @@ export class UIScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.tryActivateUltimate());
 
-    container.add([glow, backdrop, ring, caption, keyLabel, percent, hitZone]);
+    container.add([glow, halo, backdrop, ring, caption, bolt, percent, keyLabel, hitZone]);
 
     this.ultimateButton = container;
     this.ultimateRing = ring;
     this.ultimateGlow = glow;
+    this.ultimateHalo = halo;
     this.ultimateCaption = caption;
     this.ultimatePercentText = percent;
     this.ultimateWasReady = false;
@@ -912,22 +934,113 @@ export class UIScene extends Phaser.Scene {
 
     if (ready && !this.ultimateWasReady) {
       this.ultimateWasReady = true;
-      this.ultimatePulseTween?.stop();
-      this.ultimatePulseTween = this.tweens.add({
-        targets: this.ultimateButton,
-        scaleX: 1.09,
-        scaleY: 1.09,
-        duration: 420,
+      this.getAudioSystem()?.playUltiReady();
+      this.startUltimateReadyFx();
+      if (!this.getSaveSystem()?.hasSeenUltiTutorial()) {
+        this.showUltimateTutorial();
+      }
+    } else if (!ready && this.ultimateWasReady) {
+      this.ultimateWasReady = false;
+      this.stopUltimateReadyFx();
+      this.hideUltimateTutorial(false);
+    }
+  }
+
+  /** Continuous gold/cyan flash plus the scale pulse while the Ulti is ready. */
+  private startUltimateReadyFx(): void {
+    this.ultimatePulseTween?.stop();
+    this.ultimatePulseTween = this.tweens.add({
+      targets: this.ultimateButton,
+      scaleX: 1.09,
+      scaleY: 1.09,
+      duration: 420,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    this.ultimateGlowTween?.stop();
+    if (this.ultimateGlow && this.ultimateHalo) {
+      this.ultimateGlow.setAlpha(0.2);
+      this.ultimateHalo.setAlpha(0.2);
+      this.ultimateGlowTween = this.tweens.add({
+        targets: [this.ultimateGlow, this.ultimateHalo],
+        alpha: 0.7,
+        duration: 620,
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut',
       });
-    } else if (!ready && this.ultimateWasReady) {
-      this.ultimateWasReady = false;
-      this.ultimatePulseTween?.stop();
-      this.ultimatePulseTween = undefined;
-      this.ultimateButton.setScale(1);
     }
+  }
+
+  private stopUltimateReadyFx(): void {
+    this.ultimatePulseTween?.stop();
+    this.ultimatePulseTween = undefined;
+    this.ultimateGlowTween?.stop();
+    this.ultimateGlowTween = undefined;
+    this.ultimateButton?.setScale(1);
+    this.ultimateGlow?.setAlpha(1);
+    this.ultimateHalo?.setAlpha(0);
+  }
+
+  /** Floating, non-blocking first-time hint anchored above the Ulti button. */
+  private showUltimateTutorial(): void {
+    if (this.ultimateTutorial) {
+      return;
+    }
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const margin = gameConfig.ui.hudMargin;
+    const size = this.ultimateButtonSize;
+    const boxWidth = Math.min(252, width - margin * 2);
+    const boxHeight = 54;
+    const buttonX = width - margin - size / 2;
+    const x = Math.max(
+      margin + boxWidth / 2,
+      Math.min(width - margin - boxWidth / 2, buttonX),
+    );
+    const y = height - margin - size - boxHeight / 2 - 12;
+
+    const container = this.add.container(x, y).setDepth(216).setAlpha(0);
+    const bg = this.add
+      .rectangle(0, 0, boxWidth, boxHeight, UI_THEME.voidBg, 0.95)
+      .setStrokeStyle(1.5, UI_THEME.gold, 0.85);
+    const title = this.add
+      .text(0, -13, '¡CATACLISMO LISTO!', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '12px',
+        fontStyle: '700',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+    const body = this.add
+      .text(0, 8, 'Pulsa [E] o toca aquí para desatar\nuna onda devastadora', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '10px',
+        color: UI_THEME.textSecondary,
+        align: 'center',
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    container.add([bg, title, body]);
+    this.ultimateTutorial = container;
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      y: y - 6,
+      duration: 220,
+      ease: 'Quad.easeOut',
+    });
+  }
+
+  private hideUltimateTutorial(markSeen: boolean): void {
+    if (markSeen) {
+      this.getSaveSystem()?.markUltiTutorialSeen();
+    }
+    this.ultimateTutorial?.destroy();
+    this.ultimateTutorial = undefined;
   }
 
   private drawUltimateRing(ratio: number, ready: boolean): void {
@@ -960,8 +1073,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   private onUltimateFired(): void {
-    this.ultimatePulseTween?.stop();
-    this.ultimatePulseTween = undefined;
+    this.stopUltimateReadyFx();
+    this.hideUltimateTutorial(true);
     this.ultimateWasReady = false;
     this.lastUltimatePercent = -1;
     if (!this.ultimateButton) {
@@ -2295,6 +2408,12 @@ export class UIScene extends Phaser.Scene {
       width - margin - this.ultimateButtonSize / 2,
       height - margin - this.ultimateButtonSize / 2,
     );
+    if (this.ultimateTutorial) {
+      this.hideUltimateTutorial(false);
+      if (this.getGameState()?.isUltimateReady()) {
+        this.showUltimateTutorial();
+      }
+    }
     this.debugPanel?.setLayout(width, height);
     this.settingsModal?.layout();
 
@@ -2412,6 +2531,10 @@ export class UIScene extends Phaser.Scene {
 
     this.ultimatePulseTween?.stop();
     this.ultimatePulseTween = undefined;
+    this.ultimateGlowTween?.stop();
+    this.ultimateGlowTween = undefined;
+    this.ultimateTutorial?.destroy();
+    this.ultimateTutorial = undefined;
     this.ultimateButton?.destroy();
     this.ultimateButton = undefined;
 

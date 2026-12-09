@@ -374,6 +374,13 @@ export interface GameConfig {
     designHeight: number;
     minViewportScale: number;
     maxViewportScale: number;
+    /** Progressive pull-back from level 1 to the late-game level. */
+    levelZoomStart: number;
+    levelZoomEnd: number;
+    levelZoomStartLevel: number;
+    levelZoomEndLevel: number;
+    /** Hard floor shared by level and boss/event zoom. */
+    minCombinedZoom: number;
   };
   player: {
     spawnX: number;
