@@ -1,0 +1,174 @@
+{
+  "rarityWeights": {
+    "common": 70,
+    "rare": 25,
+    "legendary": 5
+  },
+  "chestRarityWeights": {
+    "common": 10,
+    "rare": 55,
+    "legendary": 35
+  },
+  "rarityColors": {
+    "common": {
+      "label": "Común",
+      "borderColor": "#8c8273",
+      "badgeColor": "#b8ae9c"
+    },
+    "rare": {
+      "label": "Rara",
+      "borderColor": "#4ca69a",
+      "badgeColor": "#72c2b6"
+    },
+    "legendary": {
+      "label": "Legendaria",
+      "borderColor": "#dba646",
+      "badgeColor": "#efc368"
+    }
+  },
+  "upgrades": [
+    {
+      "id": "damage_common",
+      "title": "+20% Daño",
+      "description": "Aumenta un 20% el daño de todas tus armas.",
+      "rarity": "common",
+      "stat": "damage",
+      "value": 0.2
+    },
+    {
+      "id": "fire_rate_common",
+      "title": "+15% Cadencia",
+      "description": "Reduce el enfriamiento entre disparos un 15%.",
+      "rarity": "common",
+      "stat": "fireRate",
+      "value": 0.15
+    },
+    {
+      "id": "move_speed_common",
+      "title": "+12% Velocidad",
+      "description": "Aumenta un 12% tu velocidad de movimiento.",
+      "rarity": "common",
+      "stat": "moveSpeed",
+      "value": 0.12
+    },
+    {
+      "id": "magnet_common",
+      "title": "+30% Radio de imán",
+      "description": "Atrae gemas de XP desde un 30% más lejos.",
+      "rarity": "common",
+      "stat": "magnetRadius",
+      "value": 0.3
+    },
+    {
+      "id": "max_hp_common",
+      "title": "+20 Vida máxima",
+      "description": "Suma +20 de vida máxima y te cura esa cantidad.",
+      "rarity": "common",
+      "stat": "maxHp",
+      "value": 20
+    },
+    {
+      "id": "damage_rare",
+      "title": "+35% Daño",
+      "description": "Incrementa un 35% el daño de todos los proyectiles.",
+      "rarity": "rare",
+      "stat": "damage",
+      "value": 0.35
+    },
+    {
+      "id": "fire_rate_rare",
+      "title": "+30% Cadencia",
+      "description": "Dispara un 30% más rápido con todas tus armas.",
+      "rarity": "rare",
+      "stat": "fireRate",
+      "value": 0.3
+    },
+    {
+      "id": "pierce_rare",
+      "title": "Perforación +1",
+      "description": "Tus proyectiles atraviesan +1 enemigo adicional.",
+      "rarity": "rare",
+      "stat": "pierce",
+      "value": 1
+    },
+    {
+      "id": "unlock_crossbow",
+      "title": "Ballesta Medieval",
+      "description": "Desbloquea la ballesta automática con virotes perforantes.",
+      "rarity": "rare",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "crossbow",
+      "eraId": "medieval"
+    },
+    {
+      "id": "unlock_laser",
+      "title": "Pulso Láser",
+      "description": "Desbloquea el cañón láser automático de alta energía.",
+      "rarity": "rare",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "laser",
+      "eraId": "future"
+    },
+    {
+      "id": "extra_projectile_legendary",
+      "title": "+1 Proyectil",
+      "description": "Añade +1 proyectil en abanico a cada disparo.",
+      "rarity": "legendary",
+      "stat": "extraProjectile",
+      "value": 1
+    },
+    {
+      "id": "pierce_legendary",
+      "title": "Perforación +2",
+      "description": "Tus proyectiles atraviesan +2 enemigos adicionales.",
+      "rarity": "legendary",
+      "stat": "pierce",
+      "value": 2
+    },
+    {
+      "id": "damage_legendary",
+      "title": "+50% Daño",
+      "description": "Potencia masivamente el daño de todas tus armas.",
+      "rarity": "legendary",
+      "stat": "damage",
+      "value": 0.5
+    },
+    {
+      "id": "fire_rate_legendary",
+      "title": "+45% Cadencia",
+      "description": "Acelera enormemente la frecuencia de disparo.",
+      "rarity": "legendary",
+      "stat": "fireRate",
+      "value": 0.45
+    },
+    {
+      "id": "heal_repeatable",
+      "title": "+25 Curación inmediata",
+      "description": "Restaura al instante 25 puntos de vida actual.",
+      "rarity": "common",
+      "stat": "heal",
+      "value": 25,
+      "repeatable": true
+    },
+    {
+      "id": "coins_repeatable",
+      "title": "+15 Monedas",
+      "description": "Otorga 15 monedas de oro adicionales para la forja.",
+      "rarity": "common",
+      "stat": "coins",
+      "value": 15,
+      "repeatable": true
+    },
+    {
+      "id": "damage_repeatable",
+      "title": "+10% Poder ofensivo",
+      "description": "Refuerzo acumulable que incrementa un 10% todo el daño.",
+      "rarity": "common",
+      "stat": "damage",
+      "value": 0.1,
+      "repeatable": true
+    }
+  ]
+}

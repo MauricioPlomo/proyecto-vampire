@@ -1,0 +1,244 @@
+# CHANGELOG — Proyecto Vampire
+
+Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
+
+## 2026-12-09 — Escenarios con colisión y arte completo del juego
+### Añadido
+- `src/core/obstacles.ts` y `src/systems/ObstacleSystem.ts`: escenarios deterministas por chunk de `512 px` con densidad, forma y paleta por era (`rock` en Piedra, `ruin` en Medieval, `barrier` en Futuro), esfera segura de `210 px` alrededor de `(0, 0)` para no nacer atrapado y dibujo únicamente de los chunks visibles.
+- 35 sprites PNG con alfa real en `public/assets/entities/`, `props/` y `weapons/`, más `scripts/build-sprites.mjs` (dev-dependency `sharp`) que recorta el fondo magenta, sangra el color de borde y reescala a lienzo cuadrado.
+- Tests de escenarios: determinismo por semilla, ausencia de muros en el origen y resolución círculo-rectángulo (`npm test` pasa a 9 tests).
+
+### Modificado
+- `GameScene`, `CombatSystem`, `WaveSystem` y `Player.setPosition`: la escenografía bloquea al jugador, desliza a los enemigos fuera de los muros y detiene proyectiles propios y enemigos; los spawns buscan un punto libre cercano en vez de aparecer dentro de un muro.
+- `src/config/eras.json` y `EraConfig`: nuevo bloque `obstacles` (densidad, forma y colores) por era.
+- `PROJECT_STATE.md`: inventario de assets actualizado a 38 PNG (`953 KB`) y pendientes de verificación cerrados.
+
+### Corregido
+- Test de XP: el nivel 1 cuesta 7 XP, así que 20 XP dejan 13 de sobrante en el nivel 2 (la aserción previa esperaba 4).
+
+## 2026-12-09 — Merge de loot acotado, spawn por arquetipo y despliegue en GitHub Pages
+### Añadido
+- `tests/core.test.ts` y script `npm test` con `vitest`: cubren la curva de XP, el consumo de subida de nivel con XP sobrante, el arrastre fraccional de monedas, la garantía de 3 cartas de mejora y la persistencia/saneado de `SaveSystem`.
+- Workflow `.github/workflows/deploy.yml` (build con `npm run build` + `actions/deploy-pages`) y `.gitignore` con `node_modules/` y `dist/` para publicar el juego en GitHub Pages en cada push a `main`.
+
+### Modificado
+- `WaveSystem`: los pesos de spawn pasan a un mapa por arquetipo (`chaser` 52, `shooter` 22, `charger` 14) con respaldo `20` en lugar de depender del índice del enemigo dentro de `era.enemyIds`.
+- `PROJECT_STATE.md`: inventario de `public/assets/` ajustado al contenido real del repositorio (solo `floors/`) eliminando la referencia a `asset_report.py`.
+
+### Corregido
+- `PickupSystem`: el merge de gemas y monedas por desbordamiento se limita a `140 px`, así el botín ya no se fusiona con el objeto activo más cercano de todo el mapa.
+- `WaveSystem.getActiveBoss()`: prioriza al jefe final sobre jefes de era antiguos, de modo que el HUD y la victoria siguen al objetivo correcto.
+
+## 2026-12-02 11:26 — Texturas de suelo 128×128 para las tres eras
+### Modificado
+- `public/assets/floors/` (`stone.png`, `medieval.png`, `future.png`): redimensionados e integrados a `128×128` px exactos con interpolación Nearest Neighbor (`NEAREST`) y codificación PNG `RGB` optimizada (`39 471 B`, `29 575 B` y `30 465 B`; `99 511 B` en total frente a los ~`6,63 MB` previos), convirtiendo el JPEG de `medieval.png` a PNG real y asegurando un manifiesto `public/assets/` libre de originales sin procesar.
+- `PROJECT_STATE.md`: actualizado el inventario de `public/assets/floors/` con su peso verificado y ajustado el pendiente a los 35 PNG transparentes restantes.
+
+## 2026-12-02 09:54 — Evolución visual del jugador por era
+### Añadido
+- Campo opcional `playerSpritePath` en `EraConfig` (`src/core/types.ts`) y en `src/config/eras.json` apuntando a `public/assets/entities/player_stone.png`, `public/assets/entities/player_medieval.png` y `public/assets/entities/player_future.png` (`64×64`).
+- Método `Player.applyEraSprite()` con cadena de respaldo automática: sprite de era -> `game.json -> player.spritePath` (`player.png`) -> cuadrado base tintado sin 404.
+
+### Modificado
+- `BootScene.ts`: precarga `era.playerSpritePath` desde `virtual:public-assets` cuando el PNG existe en `public/assets/entities/`.
+- `EraSystem.ts` y `GameScene.ts`: actualización automática de la textura del jugador al iniciar la partida, avanzar de era naturalmente, usar el salto directo `[Dev]` o reiniciar con `EraSystem.reset()`.
+
+## 2026-12-02 00:07 — Cámara con zoom táctico por estados y cobertura proporcional
+### Añadido
+- Configuración discreta en `src/config/game.json` (`camera`: `normalZoom: 1`, `eventZoom: 0.9`, `bossZoom: 0.84`, `zoomLerp: 0.025`) y sus campos en `src/core/types.ts`.
+- Marca discreta `Enemy.isEventEnemy`, método `WaveSystem.getTacticalCombatState()` (`boss` > `event` > `normal`) y función `resolveTacticalZoomMultiplier()` en `GameScene.ts` (congelado automático cuando `player.isDying` es `true`).
+
+### Modificado
+- `GameScene.ts`: interpolación suave independiente de FPS (`frameRateIndependentLerp`) del zoom táctico multiplicado por `getRenderDpr()`.
+- `InfiniteGridSystem.ts`, `WaveSystem.ts` y `PickupSystem.ts`: área de cobertura del suelo (`TileSprite` y cuadrícula) y radios/márgenes de spawn y reciclaje ajustados mediante `1 / camera.zoom` para eliminar bordes negros o apariciones dentro del encuadre al alejar la cámara.
+
+## 2026-12-02 00:02 — Nitidez HiDPI (tope 2×) y corrección de divisores en cabeceras
+### Añadido
+- Utilidades `getRenderDpr()`, `getLogicalViewport()` y `syncUiCameraForDpr()` en `src/ui/theme.ts` con tope estricto `MAX_RENDER_DPR = 2` (`Math.min(window.devicePixelRatio || 1, 2)`).
+
+### Modificado
+- `main.ts`: escalado HiDPI controlado (`Phaser.Scale.NONE`, `zoom: 1 / dpr`, tamaño físico `css * dpr` y `render.antialiasGL: true`) con listener en `resize`, `orientationchange` y `visualViewport`.
+- `MenuScene.ts`, `UIScene.ts`, `GameOverScene.ts`, `FloatingDamageText.ts`, `InfiniteGridSystem.ts`, `GameScene.ts` y `DebugPanel.ts`: uso de coordenadas lógicas de viewport/cámara con zoom `dpr` y `resolution: dpr` en todos los textos para lograr nitidez nativa sin multiplicar por 9 el coste GPU en pantallas `3x`.
+
+### Corregido
+- Solapamiento entre la regla divisora dorada con rombo central y el subtítulo o título en la cabecera de `MenuScene.ts` (especialmente en móvil vertical donde coincidía en `titleY + 24`) mediante cálculo explícito de `dividerY` y `subtitleY` en `computeMenuShopLayout`.
+- Espaciado vertical ajustado en los encabezados de los modales de pausa y subida de nivel en `UIScene.ts` y en el panel de `GameOverScene.ts` para evitar roces del divisor con títulos y subtítulos.
+
+## 2026-12-01 23:50 — Rediseño MenuScene (`unslop`) y ampliación de DebugPanel
+### Añadido
+- Módulo `src/ui/UpgradeIcons.ts` con medallones octogonales vectoriales en `Phaser.Graphics` (cero emojis) para las 5 mejoras permanentes: corazón con `+` verde (`maxHp`), espada con destello carmesí (`damage`), bota alada en impulso (`moveSpeed`), imán de herradura bicolor (`magnetRadius`) y pila de monedas brillante (`coinGain`).
+- Controles en `DebugPanel.ts` (exclusivo de `import.meta.env.DEV`) y eventos `GAME_EVENTS`: `Inmortalidad [ON/OFF]`, `Spawn Enemigos [ON/OFF]`, spawners cercanos (`Invocar Caja Rompible`, `Soltar Perk Aleatoria`, `Invocar Cofre Dorado`), y progresión (`Subir Nivel (+1)`, `+500 Monedas`, `Resetear Tienda`).
+- Hooks de sistema aislados sin dependencias de UI: `Player.godMode`, `WaveSystem.setAutoSpawnEnabled`, `PickupSystem.spawnBreakablePropNearPlayer` y `SaveSystem.resetShopUpgrades`.
+
+### Modificado
+- `MenuScene.ts`: redistribución vertical y horizontal hasta `1232 px` para eliminar el espacio vacío inferior en escritorio manteniendo compatibilidad total en móviles/pantallas bajas, barra divisoria bronce en `Forja permanente`, tarjetas con medallón izquierdo, barra segmentada de niveles y botones de compra en 3 estados bien diferenciados (asequible dorado, bloqueado apagado y nivel máximo).
+- `DebugPanel.ts`: reorganización compacta en 2 columnas con autoescalado a viewport y caché de renderizado para evitar actualizaciones de texto innecesarias por fotograma.
+
+## 2026-12-01 23:40 — Escasez de rompibles y reparto de drops 75/25
+### Añadido
+- Método `PickupSystem.handlePropBrokenDrop` con reparto configurable (`75%` 2–3 gemas de XP o monedas sueltas y `25%` perk mayor de `pickups.json`).
+
+### Modificado
+- `pickups.json`: reducido `propsSettings.maxActive` a `14`, `initialCount` a `1`, aumentado `spawnIntervalMs` a `7000` y fijado `dropChance` de perk mayor en `0.25` manteniendo `enemyDropChance` en `0.015`.
+- `PickupSystem.spawnInitialProps` y `GameScene.ts`: generan el rompible inicial fuera del borde visible de cámara y muestran los textos limpios `IMÁN TOTAL`, `FRENESÍ`, `+40 HP` / `+25 XP` y `+25 ORO`.
+- `eras.json`: unificado el primer evento aleatorio en `35000–45000 ms`.
+
+## 2026-12-01 23:31 — Perks reparados, audio en cofres/legendarias, eventos de oleada y progresión
+### Añadido
+- Sistema de oleadas aleatorias periódicas cada 35–45 s en `eras.json` y `WaveSystem.ts`: `Enjambre`, `Escuadrón de Élite` (+50% HP y doble XP/monedas), `Línea de Fuego` y `Horda Dorada` (drop garantizado de monedas), junto con `GAME_EVENTS.EVENT_WAVE_STARTED`, aviso discreto en `UIScene` y alerta sonora `playEventAlert()` en `AudioSystem`.
+- Desbordamiento a `+25 XP` cuando el jugador recoge una curación (`heal_food`) estando al 100% de HP, y soporte de `Enemy.applyEventModifiers` para tintado/escala y drops especiales de oleada.
+- Sonidos `playChestStep()` al avanzar de recompensa 1 a 2 en cofres y `playLegendaryAppear()` cuando aparece alguna carta legendaria en `UIScene`.
+
+### Modificado
+- `WorldPickup.ts`, `pickups.json` (`heal_food` a `40` HP / `overflowXp: 25`) y `GameScene.ts` para garantizar los textos flotantes (`+40 HP`, `+25 XP`, `¡IMÁN TOTAL!`, `¡FRENESÍ!`, `+25 ORO`) y el disparo constante de `playWorldPickup(effect)`.
+- `WaveSystem.ts` y `game.json` (`despawnDistanceMultiplier: 1.42`, `reclaimDistantNormalEnemies`) para reciclar enemigos lejanos proactivamente antes de saturar `maxAutoEnemies`.
+- Reajuste de la curva de XP (`GameState.computeXpForNextLevel`: `7` XP inicial, escalado ágil 1–8 y pendiente progresiva desde nivel 9) junto con `maxHpCap: 240` y mayor escalado enemigo en `game.json`/`eras.json`.
+
+### Corregido
+- Fallo en `PickupSystem.updateMagneticPool` que devolvía los `WorldPickup`, `XPGem` y `Coin` al `ObjectPool` (`deactivate()`) antes de ejecutar `onCollect`, perdiendo `configRef` y valores fusionados al recogerlos.
+
+## 2026-12-01 22:46 — Pickups diferenciados, audio dedicado, apertura de cofres y fuego legendario
+### Añadido
+- Módulo `src/ui/LegendaryCardAura.ts` con lenguas de fuego dorado por senos superpuestos en `Graphics` y ascuas ascendentes en modo aditivo (`ADD`), destruido explícitamente al cerrar o reconstruir el modal de mejoras.
+- Secuencia de apertura de cofres de 0,9 s en `UIScene` (`startChestSequence`): bloqueo de daño temporal al jugador (`Player.grantInvulnerability`), cofre ampliándose con vibración creciente, destello dorado expansivo, 24 partículas doradas y sacudida ligera de cámara antes de mostrar las 2 recompensas.
+- Sonidos procedurales diferenciados en `AudioSystem`: rotura de objeto (`playPropBreak` con ruido filtrado), curación en acorde ascendente cálido, barrido electromagnético para Imán Total, pulsos energéticos para Frenesí, cascabel metálico para oro y fanfarria multi-tiempo en `playChestOpen()`.
+- Texturas procedurales distintivas en `BootScene` (`pickup-heal`, `pickup-magnet`, `pickup-frenzy`) y anillo pulsante en `WorldPickup` y `Chest` (`ADD`).
+
+### Modificado
+- `pickups.json` (`size: 34`, `radius: 18` y nuevos `textureKey`), `PickupSystem.ts` (atracción acelerada 2,5× durante Imán Total para todas las gemas y monedas) y `CombatSystem.ts` (reducción inmediata del enfriamiento pendiente al activar Frenesí).
+- `GameScene.ts` para reproducir `playPropBreak()` al destruir rompibles y otorgar invulnerabilidad temporal al recoger un cofre.
+
+## 2026-12-01 22:07 — Arreglo de cartas invisibles y manifiesto PixelLab
+### Modificado
+- `animateStaggeredEntrance` en `src/ui/theme.ts` y llamadas en `UIScene.ts`, `MenuScene.ts` y `GameOverScene.ts` para usar animación sutil de escala (`0.96 -> 1`) manteniendo siempre `alpha: 1` sin desplazamientos ni fades ocultos.
+- Documentación de medidas PixelLab en `PROJECT_STATE.md` diferenciando `128x128` (suelos), `64x64` (jugador/jefes), `32x32` (enemigos/props) y `16x16` (armas, gema XP y moneda).
+
+### Corregido
+- Bug en `UIScene.ts` donde las cartas de subida de nivel podían quedar invisibles (`alpha: 0`) si `refreshCardFocusVisuals` interrumpía el tween inicial de entrada al mover el puntero o pulsar teclas.
+
+## 2026-12-01 21:48 — Preparación de Fase 5 (Arte y suelos por era)
+### Añadido
+- Carpetas `public/assets/floors/`, `public/assets/entities/`, `public/assets/weapons/` y `public/assets/props/` listas para los 35 PNG de la Fase 5 (presupuesto < 8 MB).
+- Soporte de suelos repetibles con `Phaser.GameObjects.TileSprite` y transición progresiva de opacidad entre eras en `InfiniteGridSystem` y `EraSystem`, conservando la cuadrícula procedural como respaldo automático si falta el PNG.
+- Especificación exacta de nombres de archivo y dimensiones en píxeles (`128x128`, `64x64`, `32x32`) dentro de `PROJECT_STATE.md`.
+
+### Modificado
+- Rutas `spritePath` en `game.json` (`player`, `xpGems`, `coins`, `chest`), `enemies.json`, `weapons.json` y `pickups.json` normalizadas hacia `public/assets/...`, junto con `EraConfig.floorSpritePath?` en `types.ts`.
+- `BootScene`, `Player`, `XPGem`, `Coin` y `Chest` para precargar y resolver texturas personalizadas mediante `resolveSpriteVisual` sin errores 404.
+
+## 2026-12-01 21:33 — Acceso remoto por túnel en Vite
+### Modificado
+- Habilitado `allowedHosts: true` dentro de `server` en `vite.config.ts` para permitir el acceso mediante URL externa de túnel.
+
+## 2026-12-01 20:36 — Separación documental e historial CHANGELOG
+### Añadido
+- Archivo `CHANGELOG.md` en la raíz con el historial reconstruido de bloques completados desde Hito 1 hasta la fecha.
+
+### Modificado
+- Regla permanente `.agents/rules/project-state.md` para exigir la actualización separada de `PROJECT_STATE.md` (estado técnico vigente ≤ 150 líneas) y `CHANGELOG.md` (historial legible ordenado de más reciente a más antiguo).
+- Listado de archivos raíz en `PROJECT_STATE.md` incorporando `CHANGELOG.md` e `index.html`.
+
+## 2026-12-01 20:21 — Rompibles, pickups de mapa y navegación en pausa
+### Añadido
+- Entidades con pooling `BreakableProp` (límite estricto de 40) y `WorldPickup` junto con `src/config/pickups.json` para props por era y drops (`Ración de Vida`, `Imán Total`, `Frenesí` +50% cadencia durante 8 s con barra HUD y `Cofre de Oro`).
+- Tres mejoras ilimitadas (`repeatable: true`) en `src/config/upgrades.json` (`+25 Curación inmediata`, `+15 Monedas`, `+10% Poder ofensivo`).
+- Navegación por teclado (`W`/`S`, flechas y `Enter`/`Espacio`) sincronizada con el puntero en el menú de pausa (`UIScene`).
+
+### Modificado
+- `PickupSystem` y `CombatSystem` para generar y reciclar props por distancia², detectar colisiones proyectil-prop mediante `SpatialGrid` dedicada y aplicar el multiplicador temporal de Frenesí.
+- `GameState`, `BootScene`, `AudioSystem`, `FloatingTextSystem` y `UIScene` para soportar el estado de Frenesí, efectos sonoros/textos propios de pickups y guardado de monedas al elegir mejoras repetibles.
+
+### Corregido
+- Bloqueo o escasez de cartas en el modal de subida de nivel cuando se agotaban las mejoras con tope: `GameState.rollUpgradeChoices` rellena automáticamente hasta garantizar 3 opciones.
+
+## 2026-12-01 14:30 — Rediseño visual (`unslop`) y secuencia de muerte
+### Añadido
+- Secuencia de muerte de 1,1 s antes de la derrota: bloqueo total de daño y controles (`isDying`), congelación breve de impacto (120 ms), cámara lenta, zoom, explosión de 16 fragmentos geométricos, sonido descendente y fundido oscuro.
+- Fuentes tipográficas `Cinzel` y `Plus Jakarta Sans` en `index.html` y paleta Obsidiana / Bronce / Oro en `src/ui/theme.ts`.
+
+### Modificado
+- Rediseño completo de `MenuScene`, `UIScene` y `GameOverScene` sustituyendo botones planos, emojis y texto monoespaciado genérico por superficies biseladas e iconos vectoriales.
+
+## 2026-12-01 14:16 — Menú responsivo y precarga opcional de sprites
+### Añadido
+- Plugin `publicAssetsManifestPlugin` (`virtual:public-assets`) en `vite.config.ts` y campos opcionales `spritePath` en `enemies.json` y `weapons.json` con respaldo automático a texturas geométricas en `BootScene` sin errores 404.
+
+### Modificado
+- Layout dinámico en `MenuScene` (`computeMenuShopLayout` en rejilla 3+2 y modo compacto para pantallas de poca altura) evitando recortes en la tienda permanente.
+
+## 2026-12-01 14:09 — Documentación técnica inicial
+### Añadido
+- Regla permanente `.agents/rules/project-state.md` y archivo técnico inicial `PROJECT_STATE.md`.
+
+## 2026-12-01 13:51 — Fase 4: Feedback de daño, monedas y tienda permanente
+### Añadido
+- Sistema `SaveSystem` en `localStorage`, entidad `Coin` con fusión por umbral y soltura de oro desde enemigos y jefes.
+- `MenuScene` y `src/config/metaUpgrades.json` con tienda permanente de 5 mejoras (`+Vida Base`, `+Daño Base`, `+Velocidad`, `+Imán`, `+Ganancia Monedas`) y botón `JUGAR`.
+- Feedback de daño al jugador: barra de vida en mundo (verde/amarilla/roja), invulnerabilidad temporal (400 ms) con parpadeo, número `-X` rojo, viñeta roja en bordes y sonido grave.
+
+## 2026-12-01 13:28 — Reciclaje por distancia y spawn direccional
+### Añadido
+- Parámetros `despawnDistanceMultiplier` (`1.65`) y `directionalSpawnBias` (`0.68`) en `src/config/game.json`.
+
+### Modificado
+- `WaveSystem` recicla enemigos normales lejanos mediante distancia², reposiciona jefes activos frente al avance del jugador y sesga el spawn hacia la dirección de movimiento.
+
+## 2026-12-01 13:04 — Corrección de inicialización en CombatSystem
+### Modificado
+- Constructor de `CombatSystem` refactorizado a objeto de configuración en `CombatSystem.ts` y `GameScene.ts`.
+
+### Corregido
+- Error `this.spatialGrid.clear is not a function` que provocaba pantalla negra tras desajuste de orden de argumentos y caché HMR.
+
+## 2026-12-01 12:53 — Fase 3: Variedad de enemigos, Jefes de Era y Cofres
+### Añadido
+- Arquetipos Tirador (pool propio de 80 proyectiles y destello previo) y Embestidor (carga tras aviso) con límite `maxConcurrent` por tipo en `enemies.json` y `WaveSystem`.
+- Jefes por Era con barra superior en HUD y cofre `Chest` con doble selección de mejoras y victoria al derrotar al jefe final.
+
+### Modificado
+- `CombatSystem`, `Enemy` y `SpatialGrid` con mayor fuerza de separación entre vecinos y modos de persecución variados (directa, intercepción y flanqueo) para evitar apelotonamiento.
+
+## 2026-12-01 11:36 — Fase 2: Game Feel, Audio procedural y balanceo
+### Añadido
+- `AudioSystem` con Web Audio API nativa sin archivos externos (disparo, impacto, gemas, nivel, cambio de era y control de silencio con `M`).
+- Números de daño flotantes (`FloatingDamageText` + `FloatingTextSystem`) con `ObjectPool` estricto de 40 instancias, retroceso (`knockback`) en impactos y temblor de cámara en eventos clave.
+
+### Modificado
+- Topes de mejora para vida máxima, velocidad e imán en `game.json`, `GameState` y `PickupSystem`, junto con escalado progresivo de vida y velocidad enemiga por minuto y cambio de era.
+
+## 2026-12-01 11:13 — Navegación en subida de nivel y DebugPanel aislado
+### Añadido
+- `src/ui/DebugPanel.ts` cargado dinámicamente solo bajo `import.meta.env.DEV` con selector de Era, invocación de Jefe, alternancia 15m/90s y ráfaga de enemigos.
+- Selección de cartas en subida de nivel con `W`/`S`, flechas y `Enter`/`Espacio` además de `1–3` y puntero, con bloqueo de seguridad de 200 ms.
+
+### Modificado
+- Extraídos de `UIScene` los controles exclusivos de desarrollo.
+
+## 2026-12-01 10:55 — Hito 4: Sistema de Eras, rarezas y Game Over
+### Añadido
+- `EraSystem` y `src/config/eras.json` (Piedra, Medieval y Futuro; 15 min / modo rápido 90 s), armas adicionales (`crossbow` y `laser`) y enemigos por era en JSON.
+- Sistema de rarezas (`common`, `rare`, `legendary`), mejoras de proyectil adicional y perforación en `upgrades.json`, y escena `GameOverScene`.
+
+### Modificado
+- Suavizada la curva de XP inicial (niveles 1–10) en `GameState` y transición gradual de color del fondo y cuadrícula en `InfiniteGridSystem`.
+
+## 2026-12-01 10:35 — Hito 3: Bucle de XP, subida de nivel y pausa
+### Añadido
+- `GameState`, `XPGem` (pool de 300 gemas con fusión al superar 200 activas) y `PickupSystem` con radio de imán.
+- Modal de subida de nivel con 3 mejoras aleatorias (`src/config/upgrades.json`) y menú de pausa en `UIScene` (`ESC`, `P`, botón superior y pérdida de foco).
+
+### Corregido
+- Soporte táctil y bloqueo de gestos del navegador (`touch-action: none` en `index.html`, `activePointers: 3` en `main.ts`) y reinicio limpio de teclas/punteros en eventos `blur` y `visibilitychange`.
+
+## 2026-12-01 10:00 — Hito 2: Combate automático y pools espaciales
+### Añadido
+- `ObjectPool` (pre-alocación de 500 enemigos y 300 proyectiles) y `SpatialGrid` para colisiones círculo-círculo y búsqueda de objetivo por distancia² sin `Math.sqrt` (`src/core/math.ts`).
+- `Enemy`, `Projectile`, `WaveSystem`, `CombatSystem`, `src/config/enemies.json` y `src/config/weapons.json`.
+
+### Modificado
+- `InputSystem` acepta también las flechas de dirección bloqueando el desplazamiento de página del navegador.
+
+## 2026-12-01 09:51 — Hito 1: Base técnica, mapa infinito y controles
+### Añadido
+- Proyecto base con Vite, TypeScript y Phaser 3.90.0 organizado en `config/`, `core/`, `entities/`, `systems/` y `scenes/`, configurado desde `src/config/game.json`.
+- `BootScene` (generación de texturas blancas en memoria), `GameScene`, `InfiniteGridSystem`, `Player`, `InputSystem` (WASD + joystick táctil dinámico), cámara de seguimiento suave y contador de FPS en `UIScene`.

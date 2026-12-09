@@ -1,0 +1,48 @@
+export const SCENE_KEYS = {
+  BOOT: 'BootScene',
+  MENU: 'MenuScene',
+  GAME: 'GameScene',
+  UI: 'UIScene',
+  GAME_OVER: 'GameOverScene',
+} as const;
+
+export const REGISTRY_KEYS = {
+  VIRTUAL_JOYSTICK: 'virtualJoystick',
+  PLAYER_POSITION: 'playerPosition',
+  ACTIVE_ENEMIES: 'activeEnemies',
+  GAME_STATE: 'gameState',
+  ERA_STATUS: 'eraStatus',
+  AUDIO_SYSTEM: 'audioSystem',
+  SAVE_SYSTEM: 'saveSystem',
+  ACTIVE_BOSS: 'activeBoss',
+  DEBUG_GOD_MODE: 'debugGodMode',
+  DEBUG_AUTO_SPAWN: 'debugAutoSpawn',
+} as const;
+
+export const GAME_EVENTS = {
+  DEBUG_SPAWN_ENEMIES: 'debug-spawn-enemies',
+  DEBUG_SPAWN_BOSS: 'debug-spawn-boss',
+  DEBUG_TOGGLE_GODMODE: 'debug-toggle-godmode',
+  DEBUG_TOGGLE_AUTO_SPAWN: 'debug-toggle-auto-spawn',
+  DEBUG_SPAWN_PROP: 'debug-spawn-prop',
+  DEBUG_SPAWN_PERK: 'debug-spawn-perk',
+  DEBUG_SPAWN_CHEST: 'debug-spawn-chest',
+  DEBUG_LEVEL_UP: 'debug-level-up',
+  DEBUG_ADD_COINS: 'debug-add-coins',
+  DEBUG_RESET_SHOP: 'debug-reset-shop',
+  TOGGLE_FAST_ERAS: 'toggle-fast-eras',
+  SET_ERA: 'set-era',
+  RESET_INPUTS: 'reset-inputs',
+  REQUEST_PAUSE: 'request-pause',
+  RESUME_GAME: 'resume-game',
+  RESTART_GAME: 'restart-game',
+  PLAYER_DAMAGED: 'player-damaged',
+  PLAYER_DYING: 'player-dying',
+  LEVEL_UP: 'level-up',
+  CHEST_OPENED: 'chest-opened',
+  FINAL_CHEST_COMPLETED: 'final-chest-completed',
+  BOSS_SPAWNED: 'boss-spawned',
+  EVENT_WAVE_STARTED: 'event-wave-started',
+  UPGRADE_SELECTED: 'upgrade-selected',
+  ERA_CHANGED: 'era-changed',
+} as const;

@@ -1,0 +1,23 @@
+Ya tienes un gancho fuerte que casi ningún survivors-like explota bien: 
+la evolución histórica. En lugar de pegar una mecánica externa aleatoria, 
+haz que tu diferencial salga de ahí usando las mismas entidades ligeras que ya estás programando:
+
+Escuadrón evolutivo (estilo Crowd City / Pikmin): En vez de ser un solo individuo, 
+al subir de nivel o rescatar supervivientes en el mapa se te unen aliados que te siguen
+en formación y atacan contigo. En la Prehistoria son cazadores con lanzas; al pasar a la 
+Edad Media se transforman en ballesteros/escuderos; en el Futuro son drones orbitales.
+Con tu ObjectPool, gestionar 15 aliados cuesta prácticamente cero CPU.
+
+Fusión anacrónica de armas: No borres las armas viejas al cambiar de era. 
+Si mantienes una honda de piedra al llegar al Futuro y la combinas con una batería de plasma,
+creas un Cañón de Riel de Obsidiana. Eso premia conservar armas débiles durante una era difícil
+para conseguir una evolución rota más adelante.
+
+Núcleo civilizatorio (estilo Age of War): Coloca una estructura en el origen (0, 0) del mapa
+que evoluciona contigo (Hoguera → Castillo → Reactor). Puedes alejarte a explorar, 
+pero si vuelves cerca de tu base recibes un aura de regeneración o torretas automáticas, 
+y los enemigos intentarán asediarla en eventos concretos.
+
+
+Local: http://localhost:5173/
+Red local: http://192.168.35.12:5173/

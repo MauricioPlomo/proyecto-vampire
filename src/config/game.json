@@ -1,0 +1,144 @@
+{
+  "display": {
+    "width": 1280,
+    "height": 720,
+    "backgroundColor": "#12141f"
+  },
+  "textures": {
+    "size": 32,
+    "squareKey": "white-square",
+    "circleKey": "white-circle",
+    "triangleKey": "white-triangle",
+    "diamondKey": "white-diamond",
+    "hexagonKey": "white-hexagon",
+    "boltKey": "white-bolt",
+    "chestKey": "white-chest",
+    "coinKey": "white-coin"
+  },
+  "world": {
+    "gridCellSize": 64,
+    "majorGridEvery": 4,
+    "gridColor": "#1d2336",
+    "majorGridColor": "#2b3552",
+    "axisColor": "#425380",
+    "gridLineAlpha": 0.9,
+    "majorGridLineAlpha": 0.95
+  },
+  "camera": {
+    "followLerp": 0.12,
+    "roundPixels": false,
+    "normalZoom": 1,
+    "eventZoom": 0.9,
+    "bossZoom": 0.84,
+    "zoomLerp": 0.025
+  },
+  "player": {
+    "spawnX": 0,
+    "spawnY": 0,
+    "speed": 260,
+    "size": 32,
+    "maxHp": 100,
+    "invulnerabilityMs": 400,
+    "color": "#4fd1c5",
+    "hitFlashColor": "#fda4af",
+    "hitFlashDurationMs": 100,
+    "textureKey": "white-square",
+    "spritePath": "public/assets/entities/player.png",
+    "hpBar": {
+      "width": 40,
+      "height": 6,
+      "offsetY": 25,
+      "bgColor": "#090d16",
+      "borderColor": "#f8fafc",
+      "highColor": "#4ade80",
+      "midColor": "#facc15",
+      "lowColor": "#ef4444"
+    }
+  },
+  "pools": {
+    "enemies": 500,
+    "projectiles": 300,
+    "enemyProjectiles": 80,
+    "xpGems": 300,
+    "coins": 120,
+    "chests": 10,
+    "breakableProps": 40,
+    "worldPickups": 60,
+    "floatingTexts": 40
+  },
+  "balance": {
+    "maxMagnetMultiplier": 2.6,
+    "maxHpCap": 240,
+    "maxMoveSpeedMultiplier": 2.0,
+    "enemyHpScalingPerMinute": 0.17,
+    "enemySpeedScalingPerMinute": 0.048,
+    "eraHpStepBonus": 0.3,
+    "eraSpeedStepBonus": 0.1,
+    "lateGameStartMinute": 10,
+    "lateGameHpScalingPerMinute": 0.32,
+    "maxEnemySpeedScale": 1.9,
+    "bossHpScalingPerMinute": 0.09
+  },
+  "spatialGrid": {
+    "cellSize": 96
+  },
+  "waves": {
+    "spawnIntervalMs": 800,
+    "enemiesPerSpawn": 2,
+    "spawnMarginPx": 48,
+    "maxAutoEnemies": 180,
+    "debugBurstCount": 100,
+    "despawnDistanceMultiplier": 1.42,
+    "directionalSpawnBias": 0.68
+  },
+  "eras": {
+    "debugFastEras": false
+  },
+  "xpGems": {
+    "textureKey": "white-circle",
+    "spritePath": "public/assets/props/xp_gem.png",
+    "size": 12,
+    "radius": 6,
+    "color": "#2dd4bf",
+    "mergedColor": "#67e8f9",
+    "mergeThreshold": 200,
+    "baseMagnetRadius": 115,
+    "magnetSpeed": 480
+  },
+  "coins": {
+    "textureKey": "white-coin",
+    "spritePath": "public/assets/props/coin.png",
+    "size": 14,
+    "radius": 7,
+    "color": "#fbbf24",
+    "mergedColor": "#fde047",
+    "mergeThreshold": 80,
+    "magnetSpeed": 520,
+    "defaultDropChance": 0.2,
+    "defaultValue": 1
+  },
+  "chest": {
+    "textureKey": "white-chest",
+    "spritePath": "public/assets/props/chest.png",
+    "size": 30,
+    "radius": 18,
+    "color": "#fbbf24"
+  },
+  "joystick": {
+    "baseRadius": 56,
+    "knobRadius": 24,
+    "maxDistance": 56,
+    "deadZone": 0.12,
+    "baseColor": "#ffffff",
+    "baseAlpha": 0.12,
+    "strokeColor": "#ffffff",
+    "strokeAlpha": 0.38,
+    "knobColor": "#4fd1c5",
+    "knobAlpha": 0.78
+  },
+  "ui": {
+    "hudMargin": 16,
+    "xpBarHeight": 14,
+    "fpsUpdateIntervalMs": 200
+  }
+}

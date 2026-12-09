@@ -1,0 +1,64 @@
+{
+  "upgrades": [
+    {
+      "id": "meta_max_hp",
+      "title": "+Vida Base",
+      "description": "Aumenta tu vida máxima inicial al empezar cada partida.",
+      "stat": "maxHp",
+      "valuePerLevel": 15,
+      "maxLevel": 5,
+      "baseCost": 18,
+      "costMultiplier": 1.65,
+      "formatSuffix": " HP",
+      "accentColor": "#4fb37f"
+    },
+    {
+      "id": "meta_damage",
+      "title": "+Daño Base",
+      "description": "Incrementa permanentemente el daño de todas tus armas.",
+      "stat": "damage",
+      "valuePerLevel": 0.1,
+      "maxLevel": 5,
+      "baseCost": 22,
+      "costMultiplier": 1.75,
+      "formatAsPercent": true,
+      "accentColor": "#d96b52"
+    },
+    {
+      "id": "meta_move_speed",
+      "title": "+Velocidad",
+      "description": "Aumenta tu velocidad de movimiento desde el inicio.",
+      "stat": "moveSpeed",
+      "valuePerLevel": 0.06,
+      "maxLevel": 5,
+      "baseCost": 18,
+      "costMultiplier": 1.65,
+      "formatAsPercent": true,
+      "accentColor": "#68a3ba"
+    },
+    {
+      "id": "meta_magnet",
+      "title": "+Imán",
+      "description": "Amplía el radio inicial para atraer gemas y monedas.",
+      "stat": "magnetRadius",
+      "valuePerLevel": 0.12,
+      "maxLevel": 5,
+      "baseCost": 15,
+      "costMultiplier": 1.6,
+      "formatAsPercent": true,
+      "accentColor": "#4ca69a"
+    },
+    {
+      "id": "meta_coin_gain",
+      "title": "+Ganancia Monedas",
+      "description": "Multiplica las monedas doradas recogidas en partida.",
+      "stat": "coinGain",
+      "valuePerLevel": 0.2,
+      "maxLevel": 5,
+      "baseCost": 25,
+      "costMultiplier": 1.75,
+      "formatAsPercent": true,
+      "accentColor": "#dba646"
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "enemyDropChance": 0.015,
+  "pickupSettings": {
+    "size": 34,
+    "radius": 18,
+    "magnetSpeed": 580,
+    "despawnDistanceMultiplier": 1.85
+  },
+  "propsSettings": {
+    "spawnIntervalMs": 7000,
+    "maxActive": 14,
+    "initialCount": 1,
+    "spawnMarginPx": 72,
+    "dropChance": 0.25,
+    "minorMinCount": 2,
+    "minorMaxCount": 3,
+    "minorGemValue": 2,
+    "minorCoinValue": 1,
+    "minorCoinChance": 0.45
+  },
+  "pickups": {
+    "heal_food": {
+      "id": "heal_food",
+      "name": "Ración de Vida",
+      "effect": "heal",
+      "value": 40,
+      "overflowXp": 25,
+      "color": "#4fb37f",
+      "textureKey": "pickup-heal",
+      "spritePath": "public/assets/props/heal_food.png",
+      "weight": 38
+    },
+    "total_magnet": {
+      "id": "total_magnet",
+      "name": "Imán Total",
+      "effect": "magnetAll",
+      "value": 1,
+      "color": "#38bdf8",
+      "textureKey": "pickup-magnet",
+      "spritePath": "public/assets/props/total_magnet.png",
+      "weight": 20
+    },
+    "frenzy_boost": {
+      "id": "frenzy_boost",
+      "name": "Frenesí",
+      "effect": "frenzy",
+      "value": 0.5,
+      "durationMs": 8000,
+      "color": "#f97316",
+      "textureKey": "pickup-frenzy",
+      "spritePath": "public/assets/props/frenzy_boost.png",
+      "weight": 22
+    },
+    "gold_chest": {
+      "id": "gold_chest",
+      "name": "Cofre de Oro",
+      "effect": "gold",
+      "value": 25,
+      "color": "#dba646",
+      "textureKey": "white-chest",
+      "spritePath": "public/assets/props/gold_chest.png",
+      "weight": 20
+    }
+  },
+  "propsByEra": {
+    "stone": [
+      {
+        "id": "stone_urn",
+        "name": "Vasija Lítica",
+        "textureKey": "white-circle",
+        "spritePath": "public/assets/props/stone_urn.png",
+        "size": 28,
+        "radius": 14,
+        "maxHp": 18,
+        "color": "#b47b4e",
+        "hitFlashColor": "#f2ece1"
+      },
+      {
+        "id": "stone_totem",
+        "name": "Tótem de Piedra",
+        "textureKey": "white-square",
+        "spritePath": "public/assets/props/stone_totem.png",
+        "size": 30,
+        "radius": 15,
+        "maxHp": 26,
+        "color": "#8c8273",
+        "hitFlashColor": "#f2ece1"
+      }
+    ],
+    "medieval": [
+      {
+        "id": "medieval_barrel",
+        "name": "Barril de Roble",
+        "textureKey": "white-square",
+        "spritePath": "public/assets/props/medieval_barrel.png",
+        "size": 30,
+        "radius": 15,
+        "maxHp": 32,
+        "color": "#a86434",
+        "hitFlashColor": "#f2ece1"
+      },
+      {
+        "id": "medieval_crate",
+        "name": "Arcón de Hierro",
+        "textureKey": "white-diamond",
+        "spritePath": "public/assets/props/medieval_crate.png",
+        "size": 30,
+        "radius": 15,
+        "maxHp": 38,
+        "color": "#7c8594",
+        "hitFlashColor": "#f2ece1"
+      }
+    ],
+    "future": [
+      {
+        "id": "future_capsule",
+        "name": "Cápsula Energética",
+        "textureKey": "white-hexagon",
+        "spritePath": "public/assets/props/future_capsule.png",
+        "size": 32,
+        "radius": 16,
+        "maxHp": 46,
+        "color": "#38bdf8",
+        "hitFlashColor": "#ffffff"
+      },
+      {
+        "id": "future_beacon",
+        "name": "Baliza de Suministros",
+        "textureKey": "white-diamond",
+        "spritePath": "public/assets/props/future_beacon.png",
+        "size": 30,
+        "radius": 15,
+        "maxHp": 42,
+        "color": "#dba646",
+        "hitFlashColor": "#ffffff"
+      }
+    ]
+  }
+}

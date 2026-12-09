@@ -1,0 +1,286 @@
+import Phaser from 'phaser';
+import { publicAssets } from 'virtual:public-assets';
+import {
+  enemiesConfig,
+  erasData,
+  gameConfig,
+  getCustomSpriteKey,
+  metaUpgradesData,
+  normalizePublicAssetPath,
+  pickupsData,
+  weaponsConfig,
+} from '../config';
+import { REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
+import { GameState } from '../core/GameState';
+import { AudioSystem } from '../systems/AudioSystem';
+import { SaveSystem } from '../systems/SaveSystem';
+
+/**
+ * Queues real sprite images present in public/assets/ (without 404s for missing ones),
+ * generates geometric white 32x32 fallback textures in memory, initializes shared
+ * SaveSystem, GameState & AudioSystem, and launches MenuScene.
+ */
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super(SCENE_KEYS.BOOT);
+  }
+
+  public preload(): void {
+    const availableAssets = new Set(publicAssets);
+    const queuedKeys = new Set<string>();
+
+    const enqueueSprite = (rawPath?: string): void => {
+      const normalized = normalizePublicAssetPath(rawPath);
+      if (!normalized || !availableAssets.has(normalized)) {
+        return;
+      }
+      const key = getCustomSpriteKey(normalized);
+      if (queuedKeys.has(key) || this.textures.exists(key)) {
+        return;
+      }
+      queuedKeys.add(key);
+      this.load.image(key, normalized);
+    };
+
+    enqueueSprite(gameConfig.player.spritePath);
+    enqueueSprite(gameConfig.xpGems.spritePath);
+    enqueueSprite(gameConfig.coins.spritePath);
+    enqueueSprite(gameConfig.chest.spritePath);
+
+    for (const era of erasData.eras) {
+      enqueueSprite(era.floorSpritePath ?? `public/assets/floors/${era.id}.png`);
+      enqueueSprite(era.playerSpritePath ?? `public/assets/entities/player_${era.id}.png`);
+    }
+    for (const enemy of Object.values(enemiesConfig)) {
+      enqueueSprite(enemy.spritePath);
+    }
+    for (const weapon of Object.values(weaponsConfig)) {
+      enqueueSprite(weapon.spritePath);
+    }
+    for (const pickup of Object.values(pickupsData.pickups)) {
+      enqueueSprite(pickup.spritePath);
+    }
+    for (const propList of Object.values(pickupsData.propsByEra)) {
+      for (const prop of propList) {
+        enqueueSprite(prop.spritePath);
+      }
+    }
+  }
+
+  public create(): void {
+    this.generateTextures();
+
+    const firstEra = erasData.eras[0];
+    const audioSystem = new AudioSystem();
+    const saveSystem = new SaveSystem();
+    const metaBonuses = saveSystem.computeRunBonuses(metaUpgradesData.upgrades);
+    this.game.events.once(Phaser.Core.Events.DESTROY, () => audioSystem.destroy());
+
+    this.registry.set(REGISTRY_KEYS.VIRTUAL_JOYSTICK, { active: false, x: 0, y: 0 });
+    this.registry.set(REGISTRY_KEYS.PLAYER_POSITION, {
+      x: gameConfig.player.spawnX,
+      y: gameConfig.player.spawnY,
+    });
+    this.registry.set(REGISTRY_KEYS.ACTIVE_ENEMIES, 0);
+    this.registry.set(REGISTRY_KEYS.ACTIVE_BOSS, null);
+    this.registry.set(REGISTRY_KEYS.AUDIO_SYSTEM, audioSystem);
+    this.registry.set(REGISTRY_KEYS.SAVE_SYSTEM, saveSystem);
+    this.registry.set(
+      REGISTRY_KEYS.GAME_STATE,
+      new GameState(
+        gameConfig.player.maxHp,
+        'stone',
+        firstEra?.id ?? 'stone',
+        firstEra?.name ?? 'Era de Piedra',
+        gameConfig.balance,
+        metaBonuses,
+      ),
+    );
+
+    this.waitForFontsAndStartMenu();
+  }
+
+  private waitForFontsAndStartMenu(): void {
+    const goMenu = (): void => {
+      if (!this.scene.isActive(SCENE_KEYS.BOOT)) {
+        return;
+      }
+      this.scene.start(SCENE_KEYS.MENU);
+    };
+
+    if (typeof document === 'undefined' || !('fonts' in document)) {
+      goMenu();
+      return;
+    }
+
+    let settled = false;
+    const finish = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      goMenu();
+    };
+
+    const timeoutId = window.setTimeout(finish, 850);
+    void Promise.allSettled([
+      document.fonts.load('500 28px "Cinzel"'),
+      document.fonts.load('600 28px "Cinzel"'),
+      document.fonts.load('400 16px "Plus Jakarta Sans"'),
+      document.fonts.load('600 16px "Plus Jakarta Sans"'),
+      document.fonts.ready,
+    ]).then(() => {
+      window.clearTimeout(timeoutId);
+      finish();
+    });
+  }
+
+  private generateTextures(): void {
+    const {
+      size,
+      squareKey,
+      circleKey,
+      triangleKey,
+      diamondKey,
+      hexagonKey,
+      boltKey,
+      chestKey,
+      coinKey,
+    } = gameConfig.textures;
+    const half = size / 2;
+
+    if (!this.textures.exists(squareKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(0, 0, size, size);
+      g.generateTexture(squareKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(circleKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(half, half, half);
+      g.generateTexture(circleKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(triangleKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillTriangle(size - 2, half, 2, 3, 2, size - 3);
+      g.generateTexture(triangleKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(diamondKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillPoints(
+        [
+          { x: size - 2, y: half },
+          { x: half, y: 3 },
+          { x: 2, y: half },
+          { x: half, y: size - 3 },
+        ],
+        true,
+      );
+      g.generateTexture(diamondKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(hexagonKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      const radius = half - 2;
+      const points: Phaser.Types.Math.Vector2Like[] = [];
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (Math.PI / 3) * i;
+        points.push({
+          x: half + Math.cos(angle) * radius,
+          y: half + Math.sin(angle) * radius,
+        });
+      }
+      g.fillPoints(points, true);
+      g.generateTexture(hexagonKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(boltKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillRoundedRect(2, half - 5, size - 4, 10, 5);
+      g.generateTexture(boltKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(chestKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillRoundedRect(3, 6, size - 6, size - 10, 4);
+      g.fillStyle(0x92400e, 1);
+      g.fillRect(3, 14, size - 6, 3);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(half - 2, 12, 4, 7);
+      g.generateTexture(chestKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists(coinKey)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillCircle(half, half, half - 2);
+      g.fillStyle(0xd1d5db, 1);
+      g.fillCircle(half, half, half - 6);
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(half - 2, half - 7, 4, 14);
+      g.generateTexture(coinKey, size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('pickup-heal')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 0.96);
+      g.fillRoundedRect(3, 3, size - 6, size - 6, 7);
+      g.fillStyle(0x0f172a, 0.85);
+      g.fillRect(half - 3, 7, 6, size - 14);
+      g.fillRect(7, half - 3, size - 14, 6);
+      g.generateTexture('pickup-heal', size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('pickup-magnet')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.lineStyle(5, 0xffffff, 1);
+      g.beginPath();
+      g.arc(half, half + 2, 9, Math.PI, 0, false);
+      g.strokePath();
+      g.fillStyle(0xffffff, 1);
+      g.fillRect(half - 11.5, half + 1, 5, 7);
+      g.fillRect(half + 6.5, half + 1, 5, 7);
+      g.fillStyle(0x0f172a, 0.65);
+      g.fillRect(half - 11.5, half + 5, 5, 3);
+      g.fillRect(half + 6.5, half + 5, 5, 3);
+      g.generateTexture('pickup-magnet', size, size);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('pickup-frenzy')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      g.fillStyle(0xffffff, 1);
+      g.fillPoints(
+        [
+          { x: half + 4, y: 2 },
+          { x: 6, y: half + 2 },
+          { x: half, y: half + 2 },
+          { x: half - 4, y: size - 2 },
+          { x: size - 6, y: half - 2 },
+          { x: half, y: half - 2 },
+        ],
+        true,
+      );
+      g.generateTexture('pickup-frenzy', size, size);
+      g.destroy();
+    }
+  }
+}

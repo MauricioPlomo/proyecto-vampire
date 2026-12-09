@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import { GameState, computeXpForNextLevel } from '../src/core/GameState';
+import {
+  DEFAULT_OBSTACLE_THEME,
+  OBSTACLE_CHUNK_SIZE,
+  OBSTACLE_SAFE_RADIUS,
+  generateChunkObstacles,
+  rectDistanceSquared,
+  resolveCircleFromRect,
+  type ObstacleRect,
+} from '../src/core/obstacles';
+import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
+import { SaveSystem, type StorageLike } from '../src/systems/SaveSystem';
+
+interface MemoryStorage extends StorageLike {
+  data: Map<string, string>;
+}
+
+function createMemoryStorage(): MemoryStorage {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+    removeItem: (key) => {
+      data.delete(key);
+    },
+  };
+}
+
+function createUpgrade(partial: Partial<UpgradeConfig> & Pick<UpgradeConfig, 'id'>): UpgradeConfig {
+  return {
+    title: partial.id,
+    description: '',
+    rarity: 'common',
+    stat: 'damage',
+    value: 0.1,
+    ...partial,
+  };
+}
+
+function createUpgradesConfig(upgrades: UpgradeConfig[]): UpgradesDataConfig {
+  const style = { label: 'x', borderColor: '#ffffff', badgeColor: '#000000' };
+  return {
+    rarityWeights: { common: 70, rare: 25, legendary: 5 },
+    chestRarityWeights: { common: 10, rare: 55, legendary: 35 },
+    rarityColors: { common: style, rare: style, legendary: style },
+    upgrades,
+  };
+}
+
+describe('computeXpForNextLevel', () => {
+  it('starts at 7 XP and never decreases', () => {
+    expect(computeXpForNextLevel(1)).toBe(7);
+    for (let level = 2; level <= 30; level += 1) {
+      expect(computeXpForNextLevel(level)).toBeGreaterThan(computeXpForNextLevel(level - 1));
+    }
+  });
+});
+
+describe('GameState', () => {
+  it('consumes a level up while preserving overflow XP', () => {
+    const state = new GameState(100);
+    state.addXp(20);
+
+    expect(state.canLevelUp()).toBe(true);
+    expect(state.consumeLevelUp()).toBe(true);
+    expect(state.level).toBe(2);
+    // Level 1 costs 7 XP, so 20 XP leaves 13 carried into level 2.
+    expect(state.xp).toBe(13);
+    expect(state.xpToNextLevel).toBe(computeXpForNextLevel(2));
+  });
+
+  it('carries fractional coin bonuses between grants', () => {
+    const state = new GameState(100);
+    state.coinGainMultiplier = 1.5;
+
+    const granted = state.addCoins(1) + state.addCoins(1) + state.addCoins(1);
+
+    expect(granted).toBe(4);
+    expect(state.coinsEarned).toBe(4);
+  });
+
+  it('always returns the requested number of upgrade cards', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'damage_up', rarity: 'common', stat: 'damage' }),
+      createUpgrade({ id: 'fire_rate_up', rarity: 'rare', stat: 'fireRate' }),
+      createUpgrade({ id: 'coins_up', rarity: 'common', stat: 'coins', value: 5, repeatable: true }),
+    ]);
+
+    const picks = state.rollUpgradeChoices(3, config, () => 0.5);
+
+    expect(picks).toHaveLength(3);
+    expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+});
+
+describe('obstacle scenery', () => {
+  it('generates the same chunk layout for the same seed', () => {
+    const theme = { ...DEFAULT_OBSTACLE_THEME, density: 1 };
+    const first = generateChunkObstacles(3, -2, 4242, theme);
+    const second = generateChunkObstacles(3, -2, 4242, theme);
+
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toEqual(first);
+  });
+
+  it('never walls in the spawn area and stays inside its own chunk', () => {
+    const theme = { ...DEFAULT_OBSTACLE_THEME, density: 1 };
+
+    for (let chunkY = -3; chunkY <= 3; chunkY += 1) {
+      for (let chunkX = -3; chunkX <= 3; chunkX += 1) {
+        const obstacles = generateChunkObstacles(chunkX, chunkY, 7, theme);
+        for (const rect of obstacles) {
+          expect(rectDistanceSquared(0, 0, rect)).toBeGreaterThanOrEqual(
+            OBSTACLE_SAFE_RADIUS * OBSTACLE_SAFE_RADIUS,
+          );
+          expect(rect.cx - rect.halfW).toBeGreaterThanOrEqual(chunkX * OBSTACLE_CHUNK_SIZE);
+          expect(rect.cx + rect.halfW).toBeLessThanOrEqual(
+            (chunkX + 1) * OBSTACLE_CHUNK_SIZE,
+          );
+          expect(rect.cy - rect.halfH).toBeGreaterThanOrEqual(chunkY * OBSTACLE_CHUNK_SIZE);
+          expect(rect.cy + rect.halfH).toBeLessThanOrEqual(
+            (chunkY + 1) * OBSTACLE_CHUNK_SIZE,
+          );
+        }
+      }
+    }
+  });
+
+  it('pushes a circle back out of a wall along the shortest axis', () => {
+    const wall: ObstacleRect = {
+      cx: 0,
+      cy: 0,
+      halfW: 50,
+      halfH: 10,
+      shape: 'rock',
+      variant: 0,
+    };
+
+    expect(resolveCircleFromRect(0, 40, 12, wall)).toBeNull();
+
+    const fixed = resolveCircleFromRect(0, 16, 12, wall);
+    expect(fixed).not.toBeNull();
+    expect(fixed?.x).toBe(0);
+    expect(fixed?.y).toBeCloseTo(22);
+
+    // A circle whose center is inside the wall exits through the closest face.
+    const inside = resolveCircleFromRect(0, 4, 12, wall);
+    expect(inside?.y).toBeCloseTo(22);
+  });
+});
+
+describe('SaveSystem', () => {
+  const hpUpgrade: MetaUpgradeConfig = {
+    id: 'hp',
+    title: 'Vida Base',
+    description: '',
+    stat: 'maxHp',
+    valuePerLevel: 10,
+    maxLevel: 3,
+    baseCost: 100,
+    costMultiplier: 1.5,
+  };
+
+  it('persists coins and purchased upgrade levels', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'test-save');
+
+    save.addCoins(500);
+    expect(save.purchaseUpgrade(hpUpgrade)).toBe(true);
+    expect(save.getCoins()).toBe(400);
+    expect(save.getUpgradeLevel('hp')).toBe(1);
+
+    const reloaded = new SaveSystem(storage, 'test-save');
+    expect(reloaded.getCoins()).toBe(400);
+    expect(reloaded.getUpgradeLevel('hp')).toBe(1);
+  });
+
+  it('falls back to an empty save when stored data is corrupt', () => {
+    const storage = createMemoryStorage();
+    storage.setItem('broken-save', '{not json');
+
+    const save = new SaveSystem(storage, 'broken-save');
+
+    expect(save.getCoins()).toBe(0);
+    expect(save.getAllUpgradeLevels()).toEqual({});
+  });
+});

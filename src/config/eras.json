@@ -1,0 +1,130 @@
+{
+  "debugFastEras": false,
+  "transitionDurationMs": 2500,
+  "eras": [
+    {
+      "id": "stone",
+      "name": "Era de Piedra",
+      "durationSeconds": 300,
+      "fastDurationSeconds": 30,
+      "backgroundColor": "#12141f",
+      "gridColor": "#1d2336",
+      "majorGridColor": "#2b3552",
+      "axisColor": "#425380",
+      "accentColor": "#a8a29e",
+      "obstacles": {
+        "density": 0.62,
+        "shape": "rock",
+        "fillColor": "#3a3f4b",
+        "edgeColor": "#626b7d",
+        "accentColor": "#8d97a8"
+      },
+      "playerSpritePath": "public/assets/entities/player_stone.png",
+      "enemyIds": ["stone_crawler", "stone_brute", "stone_slinger", "stone_ram"],
+      "bossId": "boss_stone",
+      "unlockWeaponIds": [],
+      "spawnIntervalMs": 800,
+      "enemiesPerSpawn": 2
+    },
+    {
+      "id": "medieval",
+      "name": "Era Medieval",
+      "durationSeconds": 300,
+      "fastDurationSeconds": 30,
+      "backgroundColor": "#1b131b",
+      "gridColor": "#2d1f2d",
+      "majorGridColor": "#472f46",
+      "axisColor": "#7a4e6d",
+      "accentColor": "#f59e0b",
+      "obstacles": {
+        "density": 0.58,
+        "shape": "ruin",
+        "fillColor": "#42322c",
+        "edgeColor": "#6f5449",
+        "accentColor": "#b07f5e"
+      },
+      "playerSpritePath": "public/assets/entities/player_medieval.png",
+      "enemyIds": ["medieval_imp", "medieval_knight", "medieval_crossbowman", "medieval_lancer"],
+      "bossId": "boss_medieval",
+      "unlockWeaponIds": ["crossbow"],
+      "spawnIntervalMs": 680,
+      "enemiesPerSpawn": 3
+    },
+    {
+      "id": "future",
+      "name": "Era del Futuro",
+      "durationSeconds": 300,
+      "fastDurationSeconds": 30,
+      "backgroundColor": "#081826",
+      "gridColor": "#0f2c42",
+      "majorGridColor": "#174669",
+      "axisColor": "#22d3ee",
+      "accentColor": "#22d3ee",
+      "obstacles": {
+        "density": 0.55,
+        "shape": "barrier",
+        "fillColor": "#10293a",
+        "edgeColor": "#1d4c66",
+        "accentColor": "#22d3ee"
+      },
+      "playerSpritePath": "public/assets/entities/player_future.png",
+      "enemyIds": ["future_drone", "future_titan", "future_sniper", "future_striker"],
+      "bossId": "boss_future",
+      "unlockWeaponIds": ["laser"],
+      "spawnIntervalMs": 560,
+      "enemiesPerSpawn": 4
+    }
+  ],
+  "randomEvents": {
+    "minIntervalMs": 35000,
+    "maxIntervalMs": 45000,
+    "firstEventMinMs": 35000,
+    "firstEventMaxMs": 45000,
+    "events": {
+      "swarm": {
+        "id": "swarm",
+        "title": "Enjambre",
+        "bannerColor": "#fb923c",
+        "count": 16,
+        "hpMultiplier": 0.85,
+        "speedMultiplier": 1.32,
+        "xpMultiplier": 1.0,
+        "coinMultiplier": 1,
+        "guaranteedCoinDrop": false
+      },
+      "elite_squad": {
+        "id": "elite_squad",
+        "title": "Escuadrón de Élite",
+        "bannerColor": "#c084fc",
+        "count": 6,
+        "hpMultiplier": 1.5,
+        "speedMultiplier": 1.08,
+        "xpMultiplier": 2.0,
+        "coinMultiplier": 2,
+        "guaranteedCoinDrop": true
+      },
+      "firing_line": {
+        "id": "firing_line",
+        "title": "Línea de Fuego",
+        "bannerColor": "#f472b6",
+        "count": 7,
+        "hpMultiplier": 1.0,
+        "speedMultiplier": 1.0,
+        "xpMultiplier": 1.25,
+        "coinMultiplier": 1,
+        "guaranteedCoinDrop": false
+      },
+      "golden_horde": {
+        "id": "golden_horde",
+        "title": "Horda Dorada",
+        "bannerColor": "#efc368",
+        "count": 12,
+        "hpMultiplier": 1.15,
+        "speedMultiplier": 1.12,
+        "xpMultiplier": 1.25,
+        "coinMultiplier": 2,
+        "guaranteedCoinDrop": true
+      }
+    }
+  }
+}

@@ -1,0 +1,1947 @@
+import Phaser from 'phaser';
+import { gameConfig, parseHexColor, resolveSpriteVisual, upgradesData } from '../config';
+import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
+import type { GameState } from '../core/GameState';
+import { clamp, computeJoystickOutput } from '../core/math';
+import type {
+  ActiveBossSnapshot,
+  EraConfig,
+  RandomEventStartedPayload,
+  UpgradeConfig,
+  Vec2,
+  VirtualJoystickState,
+} from '../core/types';
+import type { AudioSystem } from '../systems/AudioSystem';
+import type { EraStatusSnapshot } from '../systems/EraSystem';
+import type { SaveSystem } from '../systems/SaveSystem';
+import type { DebugPanel } from '../ui/DebugPanel';
+import { LegendaryCardAura } from '../ui/LegendaryCardAura';
+import {
+  animateStaggeredEntrance,
+  createCraftedButton,
+  createSpeakerToggle,
+  drawBronzeDivider,
+  drawCraftedSurface,
+  getLogicalViewport,
+  getRenderDpr,
+  syncUiCameraForDpr,
+  UI_EASE,
+  UI_FONTS,
+  UI_THEME,
+} from '../ui/theme';
+
+type ActiveModal = 'none' | 'pause' | 'levelup' | 'chest';
+
+const MODAL_SAFETY_LOCK_MS = 400;
+const DAMAGE_FLASH_DURATION_MS = 240;
+const CHEST_SEQUENCE_DURATION_MS = 900;
+const CHEST_BURST_MS = 580;
+const CHEST_SPARK_COUNT = 24;
+const CHEST_SPARK_TINTS = [0xfef08a, 0xefc368, 0xdba646, 0xffffff] as const;
+
+interface ModalKeys {
+  esc: Phaser.Input.Keyboard.Key;
+  p: Phaser.Input.Keyboard.Key;
+  m: Phaser.Input.Keyboard.Key;
+  w: Phaser.Input.Keyboard.Key;
+  s: Phaser.Input.Keyboard.Key;
+  a: Phaser.Input.Keyboard.Key;
+  d: Phaser.Input.Keyboard.Key;
+  up: Phaser.Input.Keyboard.Key;
+  down: Phaser.Input.Keyboard.Key;
+  left: Phaser.Input.Keyboard.Key;
+  right: Phaser.Input.Keyboard.Key;
+  enter: Phaser.Input.Keyboard.Key;
+  space: Phaser.Input.Keyboard.Key;
+  one: Phaser.Input.Keyboard.Key;
+  two: Phaser.Input.Keyboard.Key;
+  three: Phaser.Input.Keyboard.Key;
+  numOne: Phaser.Input.Keyboard.Key;
+  numTwo: Phaser.Input.Keyboard.Key;
+  numThree: Phaser.Input.Keyboard.Key;
+}
+
+interface LevelUpCardVisual {
+  container: Phaser.GameObjects.Container;
+  paint: (focused: boolean) => void;
+  scaleTween?: Phaser.Tweens.Tween;
+  legendaryAura?: LegendaryCardAura;
+}
+
+interface ChestSequenceSpark {
+  sprite: Phaser.GameObjects.Sprite;
+  vx: number;
+  vy: number;
+  spin: number;
+  lifeMs: number;
+  maxLifeMs: number;
+  baseSize: number;
+}
+
+interface ChestSequenceState {
+  container: Phaser.GameObjects.Container;
+  chestSprite: Phaser.GameObjects.Sprite;
+  haloGlow: Phaser.GameObjects.Arc;
+  flashRing: Phaser.GameObjects.Arc;
+  flashBackdrop: Phaser.GameObjects.Rectangle;
+  sparks: ChestSequenceSpark[];
+  elapsedMs: number;
+  durationMs: number;
+  burstTriggered: boolean;
+  baseX: number;
+  baseY: number;
+}
+
+interface PauseOptionVisual {
+  container: Phaser.GameObjects.Container;
+  action: () => void;
+  paint: (focused: boolean) => void;
+  scaleTween?: Phaser.Tweens.Tween;
+}
+
+export function formatClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+/**
+ * Overlay HUD scene (production) managing the dynamic touch joystick, HUD telemetry,
+ * damage edge flash, crafted Pause Menu, and 3-card Level-Up Modal in the
+ * Obsidian / Bronze / Evolutionary Gold palette.
+ */
+export class UIScene extends Phaser.Scene {
+  private baseRing?: Phaser.GameObjects.Arc;
+  private knobImage?: Phaser.GameObjects.Image;
+
+  private xpBarBg?: Phaser.GameObjects.Rectangle;
+  private xpBarFill?: Phaser.GameObjects.Rectangle;
+  private xpLabelText?: Phaser.GameObjects.Text;
+
+  private eraClockText?: Phaser.GameObjects.Text;
+  private eraBannerText?: Phaser.GameObjects.Text;
+  private eraBannerTimerMs = 0;
+  private eventBannerText?: Phaser.GameObjects.Text;
+  private eventBannerTimerMs = 0;
+
+  private bossBarBg?: Phaser.GameObjects.Rectangle;
+  private bossBarFill?: Phaser.GameObjects.Rectangle;
+  private bossBarText?: Phaser.GameObjects.Text;
+  private readonly bossBarWidth = 260;
+
+  private fpsText?: Phaser.GameObjects.Text;
+  private hpText?: Phaser.GameObjects.Text;
+  private enemiesText?: Phaser.GameObjects.Text;
+  private coinsText?: Phaser.GameObjects.Text;
+  private coordsText?: Phaser.GameObjects.Text;
+  private frenzyContainer?: Phaser.GameObjects.Container;
+  private frenzyBarFill?: Phaser.GameObjects.Rectangle;
+  private frenzyLabelText?: Phaser.GameObjects.Text;
+  private readonly frenzyBarWidth = 176;
+  private pauseButtonContainer?: Phaser.GameObjects.Container;
+  private muteButtonContainer?: Phaser.GameObjects.Container;
+  private readonly pauseButtonWidth = 82;
+  private readonly topControlHeight = 30;
+
+  private damageVignetteContainer?: Phaser.GameObjects.Container;
+  private damageFlashTimerMs = 0;
+
+  private pauseContainer?: Phaser.GameObjects.Container;
+  private pauseOptions: PauseOptionVisual[] = [];
+  private levelUpContainer?: Phaser.GameObjects.Container;
+  private cardVisuals: LevelUpCardVisual[] = [];
+  private chestSequence?: ChestSequenceState;
+
+  private debugPanel?: DebugPanel;
+  private modalKeys?: ModalKeys;
+  private activePointerId: number | null = null;
+  private originX = 0;
+  private originY = 0;
+  private fpsAccumulatorMs = 0;
+  private activeModal: ActiveModal = 'none';
+  private modalOpenedAtMs = 0;
+  private focusedCardIndex = 0;
+  private focusedPauseIndex = 0;
+  private shouldAnimateLevelUp = false;
+  private currentUpgradeChoices: UpgradeConfig[] = [];
+  private pendingChestPicks = 0;
+  private pendingChestTotal = 0;
+  private pendingFinalVictory = false;
+  private isPlayerDying = false;
+  private isShutDown = false;
+
+  private joystickState: VirtualJoystickState = { active: false, x: 0, y: 0 };
+
+  constructor() {
+    super(SCENE_KEYS.UI);
+  }
+
+  public init(): void {
+    this.isShutDown = false;
+    this.isPlayerDying = false;
+    this.activePointerId = null;
+    this.originX = 0;
+    this.originY = 0;
+    this.fpsAccumulatorMs = gameConfig.ui.fpsUpdateIntervalMs;
+    this.activeModal = 'none';
+    this.modalOpenedAtMs = 0;
+    this.focusedCardIndex = 0;
+    this.focusedPauseIndex = 0;
+    this.pauseOptions = [];
+    this.shouldAnimateLevelUp = false;
+    this.eraBannerTimerMs = 0;
+    this.eventBannerTimerMs = 0;
+    this.damageFlashTimerMs = 0;
+    this.currentUpgradeChoices = [];
+    this.pendingChestPicks = 0;
+    this.pendingChestTotal = 0;
+    this.pendingFinalVictory = false;
+    this.cardVisuals = [];
+    this.chestSequence = undefined;
+    this.debugPanel = undefined;
+    this.joystickState = { active: false, x: 0, y: 0 };
+  }
+
+  public create(): void {
+    this.cameras.main.setAlpha(1);
+    syncUiCameraForDpr(this);
+    this.createDamageVignette();
+    this.createJoystickVisuals();
+    this.createXpBar();
+    this.createEraHud();
+    this.createHudText();
+    this.createTopRightControls();
+    this.createPauseMenu();
+    this.createLevelUpModalContainer();
+
+    this.registry.set(REGISTRY_KEYS.VIRTUAL_JOYSTICK, this.joystickState);
+
+    this.input.on(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
+    this.input.on(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
+    this.input.on(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
+    this.input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onPointerUp, this);
+    this.input.on(Phaser.Input.Events.GAME_OUT, this.resetJoystick, this);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.resetJoystick, this);
+    this.game.events.on(GAME_EVENTS.RESET_INPUTS, this.resetJoystick, this);
+    this.game.events.on(GAME_EVENTS.REQUEST_PAUSE, this.onRequestPause, this);
+    this.game.events.on(GAME_EVENTS.PLAYER_DAMAGED, this.onPlayerDamaged, this);
+    this.game.events.on(GAME_EVENTS.PLAYER_DYING, this.onPlayerDying, this);
+    this.game.events.on(GAME_EVENTS.LEVEL_UP, this.onLevelUpTriggered, this);
+    this.game.events.on(GAME_EVENTS.CHEST_OPENED, this.onChestOpened, this);
+    this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
+    this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
+    this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
+
+    this.bindKeyboardShortcuts();
+
+    if (import.meta.env.DEV) {
+      void import('../ui/DebugPanel').then(({ DebugPanel: DevPanel }) => {
+        if (this.isShutDown || !this.scene.isActive(SCENE_KEYS.UI)) {
+          return;
+        }
+        this.debugPanel = new DevPanel(this);
+        const vp = getLogicalViewport(this.scale);
+        this.debugPanel.setLayout(vp.width, vp.height);
+      });
+    }
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
+  }
+
+  public update(_time: number, delta: number): void {
+    const dtMs = Math.min(delta, 50);
+    const dtSeconds = dtMs / 1000;
+    if (this.activeModal === 'chest') {
+      this.updateChestSequence(dtMs, dtSeconds);
+    } else if (this.activeModal === 'levelup') {
+      for (let i = 0; i < this.cardVisuals.length; i += 1) {
+        this.cardVisuals[i].legendaryAura?.update(dtSeconds);
+      }
+    }
+
+    const activeEnemies =
+      (this.registry.get(REGISTRY_KEYS.ACTIVE_ENEMIES) as number | undefined) ?? 0;
+    this.enemiesText?.setText(`Enemigos: ${activeEnemies}`);
+
+    this.updateProgressionHud();
+    this.updateEraHud(delta);
+    this.updateDamageVignette(delta);
+    this.debugPanel?.update();
+
+    this.fpsAccumulatorMs += delta;
+    if (this.fpsAccumulatorMs < gameConfig.ui.fpsUpdateIntervalMs) {
+      return;
+    }
+    this.fpsAccumulatorMs = 0;
+
+    if (this.fpsText) {
+      const fps = Math.round(this.game.loop.actualFps);
+      this.fpsText.setText(`${fps} FPS`);
+      this.fpsText.setColor(this.getFpsColor(fps));
+    }
+
+    if (this.coordsText) {
+      const pos = this.registry.get(REGISTRY_KEYS.PLAYER_POSITION) as Vec2 | undefined;
+      if (pos) {
+        this.coordsText.setText(`Pos ${Math.round(pos.x)}, ${Math.round(pos.y)}`);
+      }
+    }
+  }
+
+  private getGameState(): GameState | undefined {
+    return this.registry.get(REGISTRY_KEYS.GAME_STATE) as GameState | undefined;
+  }
+
+  private getEraStatus(): EraStatusSnapshot | undefined {
+    return this.registry.get(REGISTRY_KEYS.ERA_STATUS) as EraStatusSnapshot | undefined;
+  }
+
+  private createDamageVignette(): void {
+    this.damageVignetteContainer = this.add
+      .container(0, 0)
+      .setDepth(195)
+      .setAlpha(0)
+      .setVisible(false);
+    this.rebuildDamageVignetteLayout();
+  }
+
+  private rebuildDamageVignetteLayout(): void {
+    if (!this.damageVignetteContainer) {
+      return;
+    }
+    this.damageVignetteContainer.removeAll(true);
+
+    const { width, height } = getLogicalViewport(this.scale);
+    const outer = 22;
+    const inner = 26;
+    const insetWidthOuter = Math.max(0, width - outer * 2);
+    const insetHeightOuter = Math.max(0, height - outer * 2);
+    const insetHeightInner = Math.max(0, height - (outer + inner) * 2);
+
+    const strips: Phaser.GameObjects.Rectangle[] = [
+      this.add.rectangle(0, 0, width, outer, 0xd9534f, 0.56).setOrigin(0, 0),
+      this.add.rectangle(0, height - outer, width, outer, 0xd9534f, 0.56).setOrigin(0, 0),
+      this.add.rectangle(0, outer, outer, insetHeightOuter, 0xd9534f, 0.56).setOrigin(0, 0),
+      this.add
+        .rectangle(width - outer, outer, outer, insetHeightOuter, 0xd9534f, 0.56)
+        .setOrigin(0, 0),
+      this.add.rectangle(outer, outer, insetWidthOuter, inner, 0xb83834, 0.24).setOrigin(0, 0),
+      this.add
+        .rectangle(outer, height - outer - inner, insetWidthOuter, inner, 0xb83834, 0.24)
+        .setOrigin(0, 0),
+      this.add
+        .rectangle(outer, outer + inner, inner, insetHeightInner, 0xb83834, 0.24)
+        .setOrigin(0, 0),
+      this.add
+        .rectangle(width - outer - inner, outer + inner, inner, insetHeightInner, 0xb83834, 0.24)
+        .setOrigin(0, 0),
+    ];
+
+    this.damageVignetteContainer.add(strips);
+  }
+
+  private onPlayerDamaged(): void {
+    this.damageFlashTimerMs = DAMAGE_FLASH_DURATION_MS;
+    this.damageVignetteContainer?.setAlpha(1).setVisible(true);
+  }
+
+  private onPlayerDying(): void {
+    this.isPlayerDying = true;
+    this.clearModalsAndInputs();
+    this.debugPanel?.destroy();
+    this.debugPanel = undefined;
+    this.tweens.add({
+      targets: this.cameras.main,
+      alpha: 0,
+      duration: 300,
+      ease: UI_EASE,
+    });
+  }
+
+  private updateDamageVignette(deltaMs: number): void {
+    if (this.damageFlashTimerMs <= 0 || !this.damageVignetteContainer) {
+      return;
+    }
+    this.damageFlashTimerMs = Math.max(0, this.damageFlashTimerMs - deltaMs);
+    const ratio = this.damageFlashTimerMs / DAMAGE_FLASH_DURATION_MS;
+    this.damageVignetteContainer.setAlpha(ratio * ratio);
+    if (this.damageFlashTimerMs <= 0) {
+      this.damageVignetteContainer.setVisible(false);
+    }
+  }
+
+  private createJoystickVisuals(): void {
+    const {
+      baseRadius,
+      knobRadius,
+      baseColor,
+      baseAlpha,
+      strokeColor,
+      strokeAlpha,
+      knobColor,
+      knobAlpha,
+    } = gameConfig.joystick;
+
+    this.baseRing = this.add
+      .circle(0, 0, baseRadius, parseHexColor(baseColor), baseAlpha)
+      .setStrokeStyle(2, parseHexColor(strokeColor), strokeAlpha)
+      .setDepth(100)
+      .setVisible(false);
+
+    this.knobImage = this.add
+      .image(0, 0, gameConfig.textures.circleKey)
+      .setDisplaySize(knobRadius * 2, knobRadius * 2)
+      .setTint(parseHexColor(knobColor))
+      .setAlpha(knobAlpha)
+      .setDepth(101)
+      .setVisible(false);
+  }
+
+  private createXpBar(): void {
+    const { width, dpr } = getLogicalViewport(this.scale);
+    const barHeight = gameConfig.ui.xpBarHeight;
+
+    this.xpBarBg = this.add
+      .rectangle(0, 0, width, barHeight, UI_THEME.voidBg, 0.94)
+      .setOrigin(0, 0)
+      .setStrokeStyle(1, UI_THEME.bronze, 0.4)
+      .setDepth(210);
+
+    this.xpBarFill = this.add
+      .rectangle(0, 0, 0, barHeight, UI_THEME.gold, 1)
+      .setOrigin(0, 0)
+      .setDepth(211);
+
+    this.xpLabelText = this.add
+      .text(width / 2, barHeight / 2, 'Nv. 1 • 0 / 7 XP', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        fontStyle: '600',
+        color: UI_THEME.textPrimary,
+        stroke: UI_THEME.voidBgHex,
+        strokeThickness: 3,
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0.5)
+      .setDepth(212);
+  }
+
+  private createEraHud(): void {
+    const { width, dpr } = getLogicalViewport(this.scale);
+    const topOffset = gameConfig.ui.xpBarHeight + 10;
+    const centerX = width / 2;
+
+    this.eraClockText = this.add
+      .text(centerX, topOffset, 'Era de Piedra • 00:00 / 15:00', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '13px',
+        fontStyle: '600',
+        color: UI_THEME.textPrimary,
+        backgroundColor: 'rgba(18, 16, 14, 0.82)',
+        padding: { x: 12, y: 5 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(200);
+
+    this.eraBannerText = this.add
+      .text(centerX, topOffset + 62, '', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '20px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.9)',
+        padding: { x: 16, y: 8 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(205)
+      .setVisible(false);
+
+    this.eventBannerText = this.add
+      .text(centerX, topOffset + 34, '', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '12px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.88)',
+        padding: { x: 12, y: 5 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0)
+      .setDepth(204)
+      .setVisible(false);
+
+    const bossY = topOffset + 38;
+    const barW = Math.min(this.bossBarWidth, Math.max(160, width - 200));
+    this.bossBarBg = this.add
+      .rectangle(centerX, bossY, barW, 14, UI_THEME.voidBg, 0.92)
+      .setOrigin(0.5, 0)
+      .setStrokeStyle(1, UI_THEME.negative, 0.7)
+      .setDepth(200)
+      .setVisible(false);
+
+    this.bossBarFill = this.add
+      .rectangle(centerX - barW / 2, bossY, barW, 14, UI_THEME.negative, 1)
+      .setOrigin(0, 0)
+      .setDepth(201)
+      .setVisible(false);
+
+    this.bossBarText = this.add
+      .text(centerX, bossY + 7, '', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '10px',
+        fontStyle: '600',
+        color: UI_THEME.textPrimary,
+        stroke: UI_THEME.voidBgHex,
+        strokeThickness: 3,
+        resolution: dpr,
+      })
+      .setOrigin(0.5, 0.5)
+      .setDepth(202)
+      .setVisible(false);
+  }
+
+  private createHudText(): void {
+    const margin = gameConfig.ui.hudMargin;
+    const topOffset = gameConfig.ui.xpBarHeight + 10;
+    const dpr = getRenderDpr();
+
+    this.fpsText = this.add
+      .text(margin, topOffset, '-- FPS', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '13px',
+        fontStyle: '600',
+        color: UI_THEME.positiveHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.82)',
+        padding: { x: 8, y: 4 },
+        resolution: dpr,
+      })
+      .setDepth(200);
+
+    this.hpText = this.add
+      .text(margin, topOffset + 28, 'HP 100 / 100', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '13px',
+        fontStyle: '600',
+        color: UI_THEME.positiveHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.82)',
+        padding: { x: 8, y: 4 },
+        resolution: dpr,
+      })
+      .setDepth(200);
+
+    this.enemiesText = this.add
+      .text(margin, topOffset + 56, 'Enemigos: 0', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '12px',
+        fontStyle: '500',
+        color: UI_THEME.textSecondary,
+        backgroundColor: 'rgba(18, 16, 14, 0.82)',
+        padding: { x: 8, y: 4 },
+        resolution: dpr,
+      })
+      .setDepth(200);
+
+    this.coinsText = this.add
+      .text(margin, topOffset + 84, 'Monedas: 0', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '12px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        backgroundColor: 'rgba(18, 16, 14, 0.82)',
+        padding: { x: 8, y: 4 },
+        resolution: dpr,
+      })
+      .setDepth(200);
+
+    this.coordsText = this.add
+      .text(margin, topOffset + 112, 'Pos 0, 0', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        color: UI_THEME.textMuted,
+        backgroundColor: 'rgba(18, 16, 14, 0.7)',
+        padding: { x: 8, y: 3 },
+        resolution: dpr,
+      })
+      .setDepth(200);
+
+    const frenzyW = this.frenzyBarWidth;
+    const frenzyH = 24;
+    this.frenzyContainer = this.add
+      .container(margin + frenzyW / 2, topOffset + 150)
+      .setDepth(200)
+      .setVisible(false);
+
+    const frenzyBg = this.add.graphics();
+    drawCraftedSurface(frenzyBg, 0, 0, frenzyW, frenzyH, {
+      fillColor: UI_THEME.cardBg,
+      fillAlpha: 0.9,
+      strokeColor: UI_THEME.gold,
+      strokeAlpha: 0.7,
+      strokeWidth: 1,
+      radius: 6,
+      topHighlightAlpha: 0.08,
+    });
+
+    const frenzyTrack = this.add
+      .rectangle(-frenzyW / 2 + 4, 0, frenzyW - 8, frenzyH - 6, UI_THEME.voidBg, 0.72)
+      .setOrigin(0, 0.5);
+
+    this.frenzyBarFill = this.add
+      .rectangle(-frenzyW / 2 + 4, 0, frenzyW - 8, frenzyH - 6, 0xd97706, 0.48)
+      .setOrigin(0, 0.5);
+
+    this.frenzyLabelText = this.add
+      .text(0, 0, 'Frenesí +50% · 8.0s', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    this.frenzyContainer.add([frenzyBg, frenzyTrack, this.frenzyBarFill, this.frenzyLabelText]);
+  }
+
+  private createTopRightControls(): void {
+    this.pauseButtonContainer?.destroy();
+    this.muteButtonContainer?.destroy();
+
+    const { width } = getLogicalViewport(this.scale);
+    const margin = gameConfig.ui.hudMargin;
+    const topOffset = gameConfig.ui.xpBarHeight + 10;
+    const controlCenterY = topOffset + this.topControlHeight / 2;
+    const pauseCenterX = width - margin - this.pauseButtonWidth / 2;
+
+    this.pauseButtonContainer = createCraftedButton(this, {
+      x: pauseCenterX,
+      y: controlCenterY,
+      width: this.pauseButtonWidth,
+      height: this.topControlHeight,
+      label: 'Pausa',
+      variant: 'secondary',
+      fontSize: 13,
+      radius: 8,
+      onClick: () => this.togglePauseMenu(),
+    }).setDepth(200);
+
+    const muted = this.getAudioSystem()?.isMuted() ?? false;
+    const muteCenterX = width - margin - this.pauseButtonWidth - 8 - this.topControlHeight / 2;
+    this.muteButtonContainer = createSpeakerToggle(
+      this,
+      muteCenterX,
+      controlCenterY,
+      this.topControlHeight,
+      muted,
+      () => this.toggleAudioMute(),
+    ).setDepth(200);
+  }
+
+  private getAudioSystem(): AudioSystem | undefined {
+    return this.registry.get(REGISTRY_KEYS.AUDIO_SYSTEM) as AudioSystem | undefined;
+  }
+
+  private toggleAudioMute(): void {
+    const audio = this.getAudioSystem();
+    if (!audio) {
+      return;
+    }
+    audio.toggleMute();
+    this.createTopRightControls();
+  }
+
+  private createPauseMenu(): void {
+    this.pauseContainer = this.add.container(0, 0).setDepth(300).setVisible(false);
+    this.rebuildPauseMenuLayout();
+  }
+
+  private rebuildPauseMenuLayout(animate = false): void {
+    if (!this.pauseContainer) {
+      return;
+    }
+    this.pauseContainer.removeAll(true);
+    this.pauseOptions = [];
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const panelWidth = Math.min(344, width - 32);
+    const panelHeight = 304;
+    const cx = width / 2;
+    const cy = height / 2;
+
+    const backdrop = this.add
+      .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.78)
+      .setOrigin(0, 0)
+      .setInteractive();
+
+    const panelBg = this.add.graphics();
+    drawCraftedSurface(panelBg, cx, cy, panelWidth, panelHeight, {
+      fillColor: UI_THEME.cardBg,
+      strokeColor: UI_THEME.bronze,
+      strokeAlpha: 0.45,
+      strokeWidth: 1,
+      radius: 16,
+      topHighlightAlpha: 0.08,
+    });
+
+    const title = this.add
+      .text(cx, cy - 110, 'Pausa', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '26px',
+        fontStyle: '600',
+        color: UI_THEME.textPrimary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const divider = drawBronzeDivider(this, cx, cy - 84, 64, 0.55);
+
+    const hint = this.add
+      .text(cx, cy - 64, 'W/S o flechas • Enter para confirmar', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '12px',
+        color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const btnW = panelWidth - 48;
+    const optionDefs: Array<{
+      y: number;
+      label: string;
+      variant: 'primary' | 'danger' | 'secondary';
+      fontSize: number;
+      action: () => void;
+    }> = [
+      {
+        y: cy - 14,
+        label: 'Reanudar',
+        variant: 'primary',
+        fontSize: 15,
+        action: () => this.resumeFromPause(),
+      },
+      {
+        y: cy + 42,
+        label: 'Reiniciar partida',
+        variant: 'danger',
+        fontSize: 14,
+        action: () => this.restartGame(),
+      },
+      {
+        y: cy + 98,
+        label: 'Menú principal',
+        variant: 'secondary',
+        fontSize: 14,
+        action: () => this.returnToMenu(),
+      },
+    ];
+
+    const optionContainers: Phaser.GameObjects.Container[] = [];
+    for (let i = 0; i < optionDefs.length; i += 1) {
+      const def = optionDefs[i];
+      const option = this.createPauseOptionVisual(
+        cx,
+        def.y,
+        btnW,
+        44,
+        def.label,
+        def.variant,
+        def.fontSize,
+        i,
+        def.action,
+      );
+      this.pauseOptions.push(option);
+      optionContainers.push(option.container);
+    }
+
+    this.pauseContainer.add([backdrop, panelBg, title, divider, hint, ...optionContainers]);
+
+    const clampedIndex = Math.max(0, Math.min(this.focusedPauseIndex, this.pauseOptions.length - 1));
+    this.focusedPauseIndex = clampedIndex;
+    this.refreshPauseFocusVisuals(false);
+
+    if (animate) {
+      animateStaggeredEntrance(this, optionContainers, 0, 30, 0, 150, 0.96);
+    }
+  }
+
+  private createPauseOptionVisual(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    label: string,
+    variant: 'primary' | 'danger' | 'secondary',
+    fontSize: number,
+    index: number,
+    action: () => void,
+  ): PauseOptionVisual {
+    const container = this.add.container(x, y);
+    const surface = this.add.graphics();
+
+    const baseFill =
+      variant === 'primary'
+        ? UI_THEME.gold
+        : variant === 'danger'
+          ? 0x2d1717
+          : UI_THEME.raisedBg;
+    const focusedFill =
+      variant === 'primary'
+        ? UI_THEME.goldHover
+        : variant === 'danger'
+          ? 0x3f2020
+          : UI_THEME.activeBg;
+    const accentColor = variant === 'danger' ? UI_THEME.negative : UI_THEME.gold;
+    const labelColor =
+      variant === 'primary'
+        ? UI_THEME.textDark
+        : variant === 'danger'
+          ? '#f09490'
+          : UI_THEME.textPrimary;
+
+    const pip = this.add
+      .rectangle(-width / 2 + 16, 0, 6, 6, variant === 'primary' ? UI_THEME.voidBg : accentColor, 1)
+      .setRotation(Math.PI / 4)
+      .setVisible(false);
+
+    const paint = (focused: boolean): void => {
+      drawCraftedSurface(surface, 0, 0, width, height, {
+        fillColor: focused ? focusedFill : baseFill,
+        strokeColor: focused ? accentColor : variant === 'danger' ? UI_THEME.negative : UI_THEME.textPrimaryNum,
+        strokeAlpha: focused ? 0.92 : variant === 'primary' ? 0.25 : 0.16,
+        strokeWidth: focused ? 1.5 : 1,
+        radius: 8,
+        topHighlightAlpha: focused ? 0.18 : 0.08,
+      });
+      pip.setVisible(focused);
+    };
+
+    const text = this.add
+      .text(0, 0, label, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: `${fontSize}px`,
+        fontStyle: '600',
+        color: labelColor,
+        resolution: getRenderDpr(),
+      })
+      .setOrigin(0.5);
+
+    const hitZone = this.add
+      .zone(0, 0, width, height)
+      .setInteractive({ useHandCursor: true });
+
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+      if (this.activeModal === 'pause' && this.focusedPauseIndex !== index) {
+        this.focusedPauseIndex = index;
+        this.refreshPauseFocusVisuals(true);
+      }
+    });
+
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
+      if (this.activeModal === 'pause' && !this.isWithinSafetyLock()) {
+        action();
+      }
+    });
+
+    paint(false);
+    container.add([surface, pip, text, hitZone]);
+    return { container, action, paint };
+  }
+
+  private refreshPauseFocusVisuals(animateScale: boolean): void {
+    for (let i = 0; i < this.pauseOptions.length; i += 1) {
+      const option = this.pauseOptions[i];
+      const focused = i === this.focusedPauseIndex;
+      option.paint(focused);
+      const targetScale = focused ? 1.02 : 1;
+      if (animateScale) {
+        option.scaleTween?.stop();
+        option.scaleTween = this.tweens.add({
+          targets: option.container,
+          scaleX: targetScale,
+          scaleY: targetScale,
+          duration: 120,
+          ease: UI_EASE,
+        });
+      } else {
+        option.scaleTween?.stop();
+        option.container.setScale(targetScale);
+      }
+    }
+  }
+
+  private createLevelUpModalContainer(): void {
+    this.levelUpContainer = this.add.container(0, 0).setDepth(310).setVisible(false);
+  }
+
+  private rebuildLevelUpModalLayout(): void {
+    if (!this.levelUpContainer || this.currentUpgradeChoices.length === 0) {
+      return;
+    }
+    this.destroyLevelUpModalContents();
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const cx = width / 2;
+    const isWide = width >= 760;
+    const state = this.getGameState();
+    const levelNumber = state?.level ?? 1;
+
+    const backdrop = this.add
+      .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.84)
+      .setOrigin(0, 0)
+      .setInteractive();
+
+    const titleY = isWide ? Math.max(56, height * 0.2) : Math.max(38, height * 0.09);
+    const dividerY = titleY + (isWide ? 28 : 22);
+    const subtitleY = dividerY + (isWide ? 18 : 16);
+    const isChestModal = this.pendingChestPicks > 0;
+    const chestStep = this.pendingChestTotal - this.pendingChestPicks + 1;
+    const modalHeading = isChestModal ? 'Cofre del jefe' : 'Subida de nivel';
+    const metaSubtitle = isChestModal
+      ? `Recompensa ${chestStep} de ${this.pendingChestTotal} • Elige una mejora`
+      : isWide
+        ? `Nivel ${levelNumber} alcanzado • Elige con clic, 1-3 o W/S + Enter`
+        : `Nivel ${levelNumber} • Toca una mejora`;
+
+    const title = this.add
+      .text(cx, titleY, modalHeading, {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: isWide ? '28px' : '22px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const divider = drawBronzeDivider(this, cx, dividerY, isWide ? 88 : 68, 0.6);
+
+    const subtitle = this.add
+      .text(cx, subtitleY, metaSubtitle, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: isWide ? '13px' : '11px',
+        color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    this.levelUpContainer.add([backdrop, title, divider, subtitle]);
+
+    const choices = this.currentUpgradeChoices;
+    if (isWide) {
+      const cardW = Math.min(236, Math.floor((width - 96) / 3));
+      const cardH = 204;
+      const gap = 20;
+      const totalW = cardW * choices.length + gap * (choices.length - 1);
+      const startX = cx - totalW / 2 + cardW / 2;
+      const cardY = Math.max(subtitleY + 120, height * 0.54);
+
+      for (let i = 0; i < choices.length; i += 1) {
+        const card = this.createUpgradeCard(
+          startX + i * (cardW + gap),
+          cardY,
+          cardW,
+          cardH,
+          choices[i],
+          i,
+          false,
+        );
+        this.cardVisuals.push(card);
+        this.levelUpContainer.add(card.container);
+      }
+    } else {
+      const cardW = Math.min(360, width - 32);
+      const cardH = Math.min(112, Math.floor((height - subtitleY - 64) / 3));
+      const gap = 12;
+      const startY = subtitleY + 24 + cardH / 2;
+
+      for (let i = 0; i < choices.length; i += 1) {
+        const card = this.createUpgradeCard(
+          cx,
+          startY + i * (cardH + gap),
+          cardW,
+          cardH,
+          choices[i],
+          i,
+          true,
+        );
+        this.cardVisuals.push(card);
+        this.levelUpContainer.add(card.container);
+      }
+    }
+
+    this.refreshCardFocusVisuals(false);
+
+    if (this.shouldAnimateLevelUp) {
+      this.shouldAnimateLevelUp = false;
+      const cards = this.cardVisuals.map((c) => c.container);
+      animateStaggeredEntrance(this, cards, 0, 35, 0, 160, 0.96);
+    }
+  }
+
+  private createUpgradeCard(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    upgrade: UpgradeConfig,
+    index: number,
+    compact: boolean,
+  ): LevelUpCardVisual {
+    const rarityStyle = upgradesData.rarityColors[upgrade.rarity];
+    const borderNum = parseHexColor(rarityStyle.borderColor);
+
+    const cardContainer = this.add.container(x, y);
+    const legendaryAura =
+      upgrade.rarity === 'legendary'
+        ? new LegendaryCardAura(this, cardContainer, width, height, index)
+        : undefined;
+    const surface = this.add.graphics();
+
+    const paint = (focused: boolean): void => {
+      drawCraftedSurface(surface, 0, 0, width, height, {
+        fillColor: focused ? UI_THEME.raisedBg : UI_THEME.cardBg,
+        strokeColor: focused ? borderNum : UI_THEME.textPrimaryNum,
+        strokeAlpha: focused ? 0.78 : 0.1,
+        strokeWidth: focused ? 1.5 : 1,
+        radius: 12,
+        topHighlightAlpha: focused ? 0.14 : 0.06,
+      });
+
+      surface.fillStyle(borderNum, focused ? 0.95 : 0.72);
+      if (compact) {
+        surface.fillRoundedRect(-width / 2 + 2, -height / 2 + 10, 3, height - 20, 2);
+      } else {
+        surface.fillRoundedRect(-width / 2 + 12, -height / 2 + 2, width - 24, 3, 2);
+      }
+    };
+    paint(false);
+
+    const hitZone = this.add
+      .zone(0, 0, width, height)
+      .setInteractive({ useHandCursor: true });
+
+    // Keycap badge ([1], [2], [3] with nested 6px radius)
+    const keyX = compact ? -width / 2 + 26 : -width / 2 + 26;
+    const keyY = compact ? -height / 2 + 18 : -height / 2 + 22;
+    const keycapBg = this.add.graphics();
+    drawCraftedSurface(keycapBg, keyX, keyY, 24, 20, {
+      fillColor: UI_THEME.raisedBg,
+      strokeColor: UI_THEME.textPrimaryNum,
+      strokeAlpha: 0.12,
+      radius: 6,
+      topHighlightAlpha: 0.05,
+    });
+
+    const textResolution = getRenderDpr();
+    const keyLabel = this.add
+      .text(keyX, keyY, `${index + 1}`, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        fontStyle: '600',
+        color: UI_THEME.textSecondary,
+        resolution: textResolution,
+      })
+      .setOrigin(0.5);
+
+    const rarityBadge = this.add
+      .text(
+        width / 2 - 14,
+        compact ? -height / 2 + 18 : -height / 2 + 22,
+        rarityStyle.label,
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '11px',
+          fontStyle: '600',
+          color: rarityStyle.badgeColor,
+          resolution: textResolution,
+        },
+      )
+      .setOrigin(1, 0.5);
+
+    const cardTitle = this.add
+      .text(compact ? -width / 2 + 16 : 0, compact ? 2 : -18, upgrade.title, {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: compact ? '15px' : '17px',
+        fontStyle: '600',
+        color: UI_THEME.textPrimary,
+        wordWrap: { width: width - 32 },
+        align: compact ? 'left' : 'center',
+        resolution: textResolution,
+      })
+      .setOrigin(compact ? 0 : 0.5, 0.5);
+
+    const description = this.add
+      .text(compact ? -width / 2 + 16 : 0, compact ? 26 : 36, upgrade.description, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: compact ? '11px' : '12px',
+        color: UI_THEME.textSecondary,
+        wordWrap: { width: width - 32 },
+        align: compact ? 'left' : 'center',
+        lineSpacing: 4,
+        resolution: textResolution,
+      })
+      .setOrigin(compact ? 0 : 0.5, 0.5);
+
+    cardContainer.add([
+      surface,
+      hitZone,
+      keycapBg,
+      keyLabel,
+      rarityBadge,
+      cardTitle,
+      description,
+    ]);
+
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+      if (this.activeModal !== 'levelup') {
+        return;
+      }
+      this.focusedCardIndex = index;
+      this.refreshCardFocusVisuals();
+    });
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      if (this.isWithinSafetyLock()) {
+        return;
+      }
+      this.selectUpgrade(index);
+    });
+
+    return { container: cardContainer, paint, legendaryAura };
+  }
+
+  private refreshCardFocusVisuals(animateScale = true): void {
+    for (let i = 0; i < this.cardVisuals.length; i += 1) {
+      const card = this.cardVisuals[i];
+      const isFocused = i === this.focusedCardIndex;
+      const targetScale = isFocused ? 1.03 : 1;
+      card.paint(isFocused);
+      card.container.setAlpha(1);
+      card.scaleTween?.stop();
+      if (animateScale) {
+        this.tweens.killTweensOf(card.container);
+        card.scaleTween = this.tweens.add({
+          targets: card.container,
+          scaleX: targetScale,
+          scaleY: targetScale,
+          duration: 140,
+          ease: UI_EASE,
+        });
+      } else {
+        card.container.setScale(targetScale);
+      }
+    }
+
+    const activeCard = this.cardVisuals[this.focusedCardIndex];
+    if (activeCard && this.levelUpContainer) {
+      this.levelUpContainer.bringToTop(activeCard.container);
+    }
+  }
+
+  private bindKeyboardShortcuts(): void {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) {
+      return;
+    }
+
+    const { KeyCodes } = Phaser.Input.Keyboard;
+    this.modalKeys = {
+      esc: keyboard.addKey(KeyCodes.ESC, true),
+      p: keyboard.addKey(KeyCodes.P, true),
+      m: keyboard.addKey(KeyCodes.M, true),
+      w: keyboard.addKey(KeyCodes.W, true),
+      s: keyboard.addKey(KeyCodes.S, true),
+      a: keyboard.addKey(KeyCodes.A, true),
+      d: keyboard.addKey(KeyCodes.D, true),
+      up: keyboard.addKey(KeyCodes.UP, true),
+      down: keyboard.addKey(KeyCodes.DOWN, true),
+      left: keyboard.addKey(KeyCodes.LEFT, true),
+      right: keyboard.addKey(KeyCodes.RIGHT, true),
+      enter: keyboard.addKey(KeyCodes.ENTER, true),
+      space: keyboard.addKey(KeyCodes.SPACE, true),
+      one: keyboard.addKey(KeyCodes.ONE, true),
+      two: keyboard.addKey(KeyCodes.TWO, true),
+      three: keyboard.addKey(KeyCodes.THREE, true),
+      numOne: keyboard.addKey(KeyCodes.NUMPAD_ONE, true),
+      numTwo: keyboard.addKey(KeyCodes.NUMPAD_TWO, true),
+      numThree: keyboard.addKey(KeyCodes.NUMPAD_THREE, true),
+    };
+
+    this.modalKeys.esc.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
+    this.modalKeys.p.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
+    this.modalKeys.m.on(Phaser.Input.Keyboard.Events.DOWN, this.toggleAudioMute, this);
+
+    this.modalKeys.w.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
+    this.modalKeys.up.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
+    this.modalKeys.a.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(-1));
+    this.modalKeys.left.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(-1));
+
+    this.modalKeys.s.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(1));
+    this.modalKeys.down.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(1));
+    this.modalKeys.d.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(1));
+    this.modalKeys.right.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(1));
+
+    this.modalKeys.enter.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
+    this.modalKeys.space.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
+
+    this.modalKeys.one.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(0));
+    this.modalKeys.two.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(1));
+    this.modalKeys.three.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(2));
+    this.modalKeys.numOne.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(0));
+    this.modalKeys.numTwo.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(1));
+    this.modalKeys.numThree.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(2));
+  }
+
+  private moveModalFocus(delta: number): void {
+    if (this.activeModal === 'pause') {
+      this.movePauseFocus(delta);
+      return;
+    }
+    if (this.activeModal === 'levelup') {
+      this.moveLevelUpFocus(delta);
+    }
+  }
+
+  private movePauseFocus(delta: number): void {
+    if (this.activeModal !== 'pause' || this.pauseOptions.length === 0) {
+      return;
+    }
+    const count = this.pauseOptions.length;
+    this.focusedPauseIndex = (this.focusedPauseIndex + delta + count) % count;
+    this.refreshPauseFocusVisuals(true);
+  }
+
+  private moveLevelUpFocus(delta: number): void {
+    if (this.activeModal !== 'levelup' || this.cardVisuals.length === 0) {
+      return;
+    }
+    const count = this.cardVisuals.length;
+    this.focusedCardIndex = (this.focusedCardIndex + delta + count) % count;
+    this.refreshCardFocusVisuals();
+  }
+
+  private confirmModalSelection(): void {
+    if (this.isWithinSafetyLock()) {
+      return;
+    }
+    if (this.activeModal === 'pause') {
+      const option = this.pauseOptions[this.focusedPauseIndex];
+      option?.action();
+      return;
+    }
+    if (this.activeModal === 'levelup') {
+      this.selectUpgrade(this.focusedCardIndex);
+    }
+  }
+
+  private isWithinSafetyLock(): boolean {
+    return performance.now() - this.modalOpenedAtMs < MODAL_SAFETY_LOCK_MS;
+  }
+
+  private updateProgressionHud(): void {
+    const state = this.getGameState();
+    if (!state) {
+      return;
+    }
+
+    if (this.hpText) {
+      const hpRatio = state.maxHp > 0 ? state.hp / state.maxHp : 0;
+      this.hpText.setText(`HP ${Math.ceil(state.hp)} / ${state.maxHp}`);
+      this.hpText.setColor(
+        hpRatio > 0.5
+          ? UI_THEME.positiveHex
+          : hpRatio > 0.25
+            ? UI_THEME.goldBrightHex
+            : UI_THEME.negativeHex,
+      );
+    }
+
+    this.coinsText?.setText(`Monedas: ${state.coinsEarned}`);
+
+    const { width } = getLogicalViewport(this.scale);
+
+    if (this.xpBarFill && this.xpLabelText) {
+      const ratio = state.xpToNextLevel > 0 ? clamp(state.xp / state.xpToNextLevel, 0, 1) : 0;
+      this.xpBarFill.width = width * ratio;
+      this.xpLabelText.setText(
+        `Nv. ${state.level} • ${Math.floor(state.xp)} / ${state.xpToNextLevel} XP`,
+      );
+    }
+
+    if (this.frenzyContainer && this.frenzyBarFill && this.frenzyLabelText) {
+      if (state.frenzyRemainingMs > 0) {
+        const ratio =
+          state.frenzyDurationMs > 0
+            ? clamp(state.frenzyRemainingMs / state.frenzyDurationMs, 0, 1)
+            : 0;
+        const bonusPct = Math.round(state.frenzyFireRateBonus * 100);
+        const secs = (state.frenzyRemainingMs / 1000).toFixed(1);
+        this.frenzyContainer.setVisible(true);
+        this.frenzyBarFill.width = Math.max(0, (this.frenzyBarWidth - 8) * ratio);
+        this.frenzyLabelText.setText(`Frenesí +${bonusPct}% · ${secs}s`);
+      } else {
+        this.frenzyContainer.setVisible(false);
+      }
+    }
+  }
+
+  private updateEraHud(deltaMs: number): void {
+    const { width } = getLogicalViewport(this.scale);
+    const status = this.getEraStatus();
+    if (status && this.eraClockText) {
+      const elapsedStr = formatClock(status.elapsedMs);
+      const totalStr = formatClock(status.totalDurationMs);
+      const fastTag = status.fastMode ? ' · Rápido' : '';
+      const bossTag = status.finalBossActive ? ' · Jefe Final' : '';
+      const compact = width < 680;
+      this.eraClockText.setText(
+        compact
+          ? `${status.eraName}\n${elapsedStr} / ${totalStr}${fastTag}${bossTag}`
+          : `${status.eraName} • ${elapsedStr} / ${totalStr}${fastTag}${bossTag}`,
+      );
+      this.eraClockText.setColor(status.eraAccentColor);
+      this.eraClockText.setAlign('center');
+    }
+
+    const activeBoss = this.registry.get(REGISTRY_KEYS.ACTIVE_BOSS) as
+      | ActiveBossSnapshot
+      | null
+      | undefined;
+    if (activeBoss && this.bossBarBg && this.bossBarFill && this.bossBarText) {
+      const barW = Math.min(this.bossBarWidth, Math.max(160, width - 200));
+      const ratio = activeBoss.maxHp > 0 ? clamp(activeBoss.hp / activeBoss.maxHp, 0, 1) : 0;
+      const centerX = width / 2;
+      const bossY = gameConfig.ui.xpBarHeight + 48;
+
+      this.bossBarBg.setPosition(centerX, bossY).setSize(barW, 14).setVisible(true);
+      this.bossBarFill
+        .setPosition(centerX - barW / 2, bossY)
+        .setSize(barW * ratio, 14)
+        .setVisible(true);
+      this.bossBarText
+        .setPosition(centerX, bossY + 7)
+        .setText(`${activeBoss.name} · ${Math.ceil(activeBoss.hp)} / ${activeBoss.maxHp}`)
+        .setVisible(true);
+    } else {
+      this.bossBarBg?.setVisible(false);
+      this.bossBarFill?.setVisible(false);
+      this.bossBarText?.setVisible(false);
+    }
+
+    if (this.eraBannerTimerMs > 0 && this.eraBannerText) {
+      this.eraBannerTimerMs = Math.max(0, this.eraBannerTimerMs - deltaMs);
+      const alpha = this.eraBannerTimerMs < 600 ? this.eraBannerTimerMs / 600 : 1;
+      this.eraBannerText.setAlpha(alpha);
+      if (this.eraBannerTimerMs <= 0) {
+        this.eraBannerText.setVisible(false);
+      }
+    }
+
+    if (this.eventBannerTimerMs > 0 && this.eventBannerText) {
+      this.eventBannerTimerMs = Math.max(0, this.eventBannerTimerMs - deltaMs);
+      const alpha = this.eventBannerTimerMs < 500 ? this.eventBannerTimerMs / 500 : 1;
+      this.eventBannerText.setAlpha(alpha);
+      if (this.eventBannerTimerMs <= 0) {
+        this.eventBannerText.setVisible(false);
+      }
+    }
+  }
+
+  private onEraChanged(era: EraConfig): void {
+    if (!this.eraBannerText) {
+      return;
+    }
+    this.eraBannerText.setText(era.name);
+    this.eraBannerText.setColor(era.accentColor);
+    this.eraBannerText.setAlpha(1).setVisible(true);
+    this.eraBannerTimerMs = 2600;
+  }
+
+  private onBossSpawned(payload: { name: string; isFinalBoss: boolean }): void {
+    if (!this.eraBannerText) {
+      return;
+    }
+    const prefix = payload.isFinalBoss ? 'Jefe final' : 'Jefe de era';
+    this.eraBannerText.setText(`${prefix}: ${payload.name}`);
+    this.eraBannerText.setColor(UI_THEME.negativeHex);
+    this.eraBannerText.setAlpha(1).setVisible(true);
+    this.eraBannerTimerMs = 3000;
+  }
+
+  private onEventWaveStarted(payload: RandomEventStartedPayload): void {
+    if (!this.eventBannerText) {
+      return;
+    }
+    this.eventBannerText.setText(`Evento: ${payload.title}`);
+    this.eventBannerText.setColor(payload.bannerColor);
+    this.eventBannerText.setAlpha(1).setVisible(true);
+    this.eventBannerTimerMs = 2800;
+  }
+
+  private togglePauseMenu(): void {
+    if (this.isPlayerDying || this.activeModal === 'levelup' || this.activeModal === 'chest') {
+      return;
+    }
+    if (this.activeModal === 'pause') {
+      this.resumeFromPause();
+    } else {
+      this.openPauseMenu();
+    }
+  }
+
+  private onRequestPause(): void {
+    if (!this.isPlayerDying && this.activeModal === 'none') {
+      this.openPauseMenu();
+    }
+  }
+
+  private openPauseMenu(): void {
+    if (this.isPlayerDying) {
+      return;
+    }
+    this.activeModal = 'pause';
+    this.focusedPauseIndex = 0;
+    this.modalOpenedAtMs = performance.now();
+    this.resetAllInputs();
+
+    if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.pause(SCENE_KEYS.GAME);
+    }
+    this.rebuildPauseMenuLayout(true);
+    this.pauseContainer?.setVisible(true);
+  }
+
+  private resumeFromPause(): void {
+    if (this.activeModal !== 'pause') {
+      return;
+    }
+    this.activeModal = 'none';
+    this.pauseContainer?.setVisible(false);
+    this.resetAllInputs();
+
+    if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.resume(SCENE_KEYS.GAME);
+    }
+  }
+
+  private restartGame(): void {
+    this.clearModalsAndInputs();
+    this.getGameState()?.reset();
+    this.scene.get(SCENE_KEYS.GAME).scene.restart();
+  }
+
+  private returnToMenu(): void {
+    this.clearModalsAndInputs();
+    this.scene.stop(SCENE_KEYS.GAME);
+    this.scene.start(SCENE_KEYS.MENU);
+  }
+
+  private clearModalsAndInputs(): void {
+    this.activeModal = 'none';
+    this.currentUpgradeChoices = [];
+    this.pendingChestPicks = 0;
+    this.pendingChestTotal = 0;
+    this.pendingFinalVictory = false;
+    this.destroyChestSequence();
+    this.destroyLevelUpModalContents();
+    this.pauseOptions = [];
+    this.pauseContainer?.setVisible(false);
+    this.levelUpContainer?.setVisible(false);
+    this.resetAllInputs();
+  }
+
+  private onLevelUpTriggered(): void {
+    if (this.isPlayerDying || this.activeModal === 'chest' || this.activeModal === 'levelup') {
+      return;
+    }
+    const state = this.getGameState();
+    if (!state || !state.consumeLevelUp()) {
+      return;
+    }
+
+    this.openLevelUpModal(false);
+  }
+
+  private onChestOpened(isFinalBossChest: boolean): void {
+    if (this.isPlayerDying || this.activeModal === 'chest') {
+      return;
+    }
+    this.pendingChestPicks = 2;
+    this.pendingChestTotal = 2;
+    this.pendingFinalVictory = Boolean(isFinalBossChest);
+    this.startChestSequence();
+  }
+
+  private startChestSequence(): void {
+    this.activeModal = 'chest';
+    this.pauseContainer?.setVisible(false);
+    this.destroyLevelUpModalContents();
+    this.levelUpContainer?.setVisible(false);
+    this.destroyChestSequence();
+    this.resetAllInputs();
+
+    if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.pause(SCENE_KEYS.GAME);
+    }
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const cx = width / 2;
+    const cy = height / 2;
+
+    const container = this.add.container(0, 0).setDepth(355);
+    const backdrop = this.add
+      .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.82)
+      .setOrigin(0, 0)
+      .setInteractive();
+
+    const heading = this.add
+      .text(cx, cy - 118, 'Reliquia de Era', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: width < 640 ? '21px' : '26px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const haloGlow = this.add
+      .circle(cx, cy, 42, UI_THEME.gold, 0.24)
+      .setStrokeStyle(2.5, 0xfef08a, 0.78)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const flashBackdrop = this.add
+      .rectangle(0, 0, width, height, 0xfef08a, 0)
+      .setOrigin(0, 0)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const flashRing = this.add
+      .circle(cx, cy, 32, 0xfef08a, 0.85)
+      .setStrokeStyle(4, 0xffffff, 0.96)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
+
+    const visual = resolveSpriteVisual(
+      this.textures,
+      gameConfig.chest.textureKey,
+      gameConfig.chest.spritePath,
+    );
+    const chestSprite = this.add
+      .sprite(cx, cy, visual.textureKey)
+      .setDisplaySize(44, 44);
+    if (!visual.isCustomSprite) {
+      chestSprite.setTint(parseHexColor(gameConfig.chest.color));
+    }
+
+    container.add([backdrop, flashBackdrop, haloGlow, heading, chestSprite, flashRing]);
+
+    const { diamondKey, circleKey, squareKey } = gameConfig.textures;
+    const sparkKeys = [diamondKey, circleKey, squareKey];
+    const sparks: ChestSequenceSpark[] = [];
+    for (let i = 0; i < CHEST_SPARK_COUNT; i += 1) {
+      const angle = (Math.PI * 2 * i) / CHEST_SPARK_COUNT + (Math.random() - 0.5) * 0.24;
+      const speed = 175 + Math.random() * 230;
+      const baseSize = 5 + Math.random() * 8;
+      const sparkSprite = this.add
+        .sprite(cx, cy, sparkKeys[i % sparkKeys.length])
+        .setDisplaySize(baseSize, baseSize)
+        .setTint(CHEST_SPARK_TINTS[i % CHEST_SPARK_TINTS.length])
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false);
+      container.add(sparkSprite);
+      sparks.push({
+        sprite: sparkSprite,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        spin: (Math.random() - 0.5) * 12,
+        lifeMs: 0,
+        maxLifeMs: 300 + Math.random() * 140,
+        baseSize,
+      });
+    }
+
+    this.chestSequence = {
+      container,
+      chestSprite,
+      haloGlow,
+      flashRing,
+      flashBackdrop,
+      sparks,
+      elapsedMs: 0,
+      durationMs: CHEST_SEQUENCE_DURATION_MS,
+      burstTriggered: false,
+      baseX: cx,
+      baseY: cy,
+    };
+  }
+
+  private updateChestSequence(dtMs: number, dtSeconds: number): void {
+    const seq = this.chestSequence;
+    if (!seq) {
+      return;
+    }
+
+    seq.elapsedMs += dtMs;
+
+    if (!seq.burstTriggered) {
+      const preT = clamp(seq.elapsedMs / CHEST_BURST_MS, 0, 1);
+      const easedSize = 44 + 78 * (1 - Math.pow(1 - preT, 2));
+      const amp = 1.2 + preT * preT * 11;
+      const shakeX = Math.sin(seq.elapsedMs * 0.14) * amp;
+      const shakeY = Math.cos(seq.elapsedMs * 0.19) * amp * 0.75;
+      const rotJitter = Math.sin(seq.elapsedMs * 0.11) * (0.04 + preT * 0.14);
+
+      seq.chestSprite
+        .setPosition(seq.baseX + shakeX, seq.baseY + shakeY)
+        .setDisplaySize(easedSize, easedSize)
+        .setRotation(rotJitter);
+      seq.haloGlow
+        .setPosition(seq.baseX, seq.baseY)
+        .setScale(1 + preT * 1.35)
+        .setAlpha(0.24 + preT * 0.45);
+
+      if (seq.elapsedMs >= CHEST_BURST_MS) {
+        this.triggerChestBurst(seq);
+      }
+      return;
+    }
+
+    const postMs = seq.elapsedMs - CHEST_BURST_MS;
+    const postDuration = Math.max(1, seq.durationMs - CHEST_BURST_MS);
+    const postT = clamp(postMs / postDuration, 0, 1);
+
+    const chestSize = 134 - 18 * postT;
+    seq.chestSprite
+      .setPosition(seq.baseX, seq.baseY)
+      .setDisplaySize(chestSize, chestSize)
+      .setRotation(0);
+
+    seq.flashRing
+      .setScale(0.4 + postT * 12)
+      .setAlpha(0.95 * (1 - postT));
+    seq.flashBackdrop.setAlpha(0.26 * Math.max(0, 1 - postT * 2.2));
+    seq.haloGlow.setScale(2.35 + postT * 1.4).setAlpha(0.68 * (1 - postT));
+
+    for (let i = 0; i < seq.sparks.length; i += 1) {
+      const spark = seq.sparks[i];
+      spark.lifeMs += dtMs;
+      const lifeRatio = clamp(spark.lifeMs / spark.maxLifeMs, 0, 1);
+      spark.sprite.x += spark.vx * dtSeconds;
+      spark.sprite.y += spark.vy * dtSeconds;
+      spark.vx *= 0.96;
+      spark.vy *= 0.96;
+      spark.sprite.rotation += spark.spin * dtSeconds;
+      const s = spark.baseSize * Math.max(0.2, 1 - lifeRatio * 0.7);
+      spark.sprite.setDisplaySize(s, s).setAlpha(1 - lifeRatio);
+    }
+
+    if (seq.elapsedMs >= seq.durationMs) {
+      this.destroyChestSequence();
+      this.openLevelUpModal(true);
+    }
+  }
+
+  private triggerChestBurst(seq: ChestSequenceState): void {
+    seq.burstTriggered = true;
+    seq.flashRing.setPosition(seq.baseX, seq.baseY).setScale(0.4).setAlpha(0.95).setVisible(true);
+    seq.flashBackdrop.setAlpha(0.28);
+
+    this.cameras.main.shake(220, 0.0065);
+    const gameScene = this.scene.get(SCENE_KEYS.GAME) as Phaser.Scene | undefined;
+    gameScene?.cameras?.main?.shake(220, 0.0055);
+
+    for (let i = 0; i < seq.sparks.length; i += 1) {
+      seq.sparks[i].sprite
+        .setPosition(seq.baseX, seq.baseY)
+        .setAlpha(1)
+        .setVisible(true);
+    }
+  }
+
+  private destroyChestSequence(): void {
+    if (!this.chestSequence) {
+      return;
+    }
+    this.chestSequence.container.removeAll(true);
+    this.chestSequence.container.destroy();
+    this.chestSequence = undefined;
+  }
+
+  private destroyLevelUpModalContents(): void {
+    for (let i = 0; i < this.cardVisuals.length; i += 1) {
+      this.cardVisuals[i].scaleTween?.stop();
+      this.cardVisuals[i].legendaryAura?.destroy();
+    }
+    this.cardVisuals = [];
+    this.levelUpContainer?.removeAll(true);
+  }
+
+  private openLevelUpModal(useChestWeights: boolean): void {
+    if (this.isPlayerDying) {
+      return;
+    }
+    this.activeModal = 'levelup';
+    this.focusedCardIndex = 0;
+    this.shouldAnimateLevelUp = true;
+    this.modalOpenedAtMs = performance.now();
+    this.pauseContainer?.setVisible(false);
+    this.resetAllInputs();
+
+    if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.pause(SCENE_KEYS.GAME);
+    }
+
+    const state = this.getGameState();
+    const weightOverride = useChestWeights ? upgradesData.chestRarityWeights : undefined;
+    this.currentUpgradeChoices = state
+      ? state.rollUpgradeChoices(3, upgradesData, Math.random, weightOverride)
+      : [];
+    if (this.currentUpgradeChoices.length === 0) {
+      this.destroyLevelUpModalContents();
+      this.activeModal = 'none';
+      this.pendingChestPicks = 0;
+      this.pendingChestTotal = 0;
+      this.pendingFinalVictory = false;
+      this.levelUpContainer?.setVisible(false);
+      if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+        this.scene.resume(SCENE_KEYS.GAME);
+      }
+      return;
+    }
+    this.rebuildLevelUpModalLayout();
+    this.levelUpContainer?.setVisible(true);
+    this.updateProgressionHud();
+
+    if (this.currentUpgradeChoices.some((choice) => choice.rarity === 'legendary')) {
+      this.getAudioSystem()?.playLegendaryAppear();
+    }
+  }
+
+  private onUpgradeKey(index: number): void {
+    if (this.isPlayerDying || this.activeModal !== 'levelup' || this.isWithinSafetyLock()) {
+      return;
+    }
+    this.selectUpgrade(index);
+  }
+
+  private selectUpgrade(index: number): void {
+    const chosen = this.currentUpgradeChoices[index];
+    const state = this.getGameState();
+    if (!chosen || !state) {
+      return;
+    }
+
+    const coinsGranted = state.applyUpgrade(chosen);
+    if (coinsGranted > 0) {
+      const saveSystem = this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
+      saveSystem?.addCoins(coinsGranted);
+      this.getAudioSystem()?.playCoinPickup();
+    }
+    this.game.events.emit(GAME_EVENTS.UPGRADE_SELECTED, chosen);
+    this.updateProgressionHud();
+
+    if (this.pendingChestPicks > 1) {
+      this.pendingChestPicks -= 1;
+      this.getAudioSystem()?.playChestStep();
+      this.openLevelUpModal(true);
+      return;
+    }
+
+    if (this.pendingChestPicks === 1) {
+      this.pendingChestPicks = 0;
+      this.pendingChestTotal = 0;
+      if (this.pendingFinalVictory) {
+        this.pendingFinalVictory = false;
+        this.currentUpgradeChoices = [];
+        this.destroyLevelUpModalContents();
+        this.levelUpContainer?.setVisible(false);
+        this.activeModal = 'none';
+        this.resetAllInputs();
+        this.game.events.emit(GAME_EVENTS.FINAL_CHEST_COMPLETED);
+        return;
+      }
+    }
+
+    if (state.consumeLevelUp()) {
+      this.getAudioSystem()?.playLevelUp();
+      this.openLevelUpModal(false);
+      return;
+    }
+
+    this.currentUpgradeChoices = [];
+    this.destroyLevelUpModalContents();
+    this.levelUpContainer?.setVisible(false);
+    this.activeModal = 'none';
+    this.resetAllInputs();
+
+    if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.resume(SCENE_KEYS.GAME);
+    }
+  }
+
+  private resetAllInputs(): void {
+    this.resetJoystick();
+    this.input.keyboard?.resetKeys();
+    const pointers = this.input.manager?.pointers;
+    if (pointers) {
+      for (let i = 0; i < pointers.length; i += 1) {
+        pointers[i].reset();
+      }
+    }
+  }
+
+  private onResize(): void {
+    const { width, height } = syncUiCameraForDpr(this);
+    const margin = gameConfig.ui.hudMargin;
+    const barHeight = gameConfig.ui.xpBarHeight;
+    const topOffset = barHeight + 10;
+    const controlCenterY = topOffset + this.topControlHeight / 2;
+
+    this.xpBarBg?.setSize(width, barHeight);
+    this.xpLabelText?.setPosition(width / 2, barHeight / 2);
+
+    this.eraClockText?.setPosition(width / 2, topOffset);
+    this.eraBannerText?.setPosition(width / 2, topOffset + 62);
+    this.eventBannerText?.setPosition(width / 2, topOffset + 34);
+
+    this.pauseButtonContainer?.setPosition(
+      width - margin - this.pauseButtonWidth / 2,
+      controlCenterY,
+    );
+    this.muteButtonContainer?.setPosition(
+      width - margin - this.pauseButtonWidth - 8 - this.topControlHeight / 2,
+      controlCenterY,
+    );
+    this.debugPanel?.setLayout(width, height);
+
+    if (this.activeModal === 'pause') {
+      this.rebuildPauseMenuLayout(false);
+    } else if (this.activeModal === 'levelup') {
+      this.rebuildLevelUpModalLayout();
+    } else if (this.activeModal === 'chest' && this.chestSequence) {
+      this.chestSequence.baseX = width / 2;
+      this.chestSequence.baseY = height / 2;
+    }
+    this.rebuildDamageVignetteLayout();
+  }
+
+  private onPointerDown(
+    pointer: Phaser.Input.Pointer,
+    currentlyOver: Phaser.GameObjects.GameObject[],
+  ): void {
+    if (
+      this.isPlayerDying ||
+      this.activeModal !== 'none' ||
+      currentlyOver.length > 0 ||
+      this.activePointerId !== null
+    ) {
+      return;
+    }
+
+    const dpr = getRenderDpr();
+    this.activePointerId = pointer.id;
+    this.originX = pointer.x / dpr;
+    this.originY = pointer.y / dpr;
+
+    this.baseRing?.setPosition(this.originX, this.originY).setVisible(true);
+    this.knobImage?.setPosition(this.originX, this.originY).setVisible(true);
+
+    this.joystickState.active = true;
+    this.joystickState.x = 0;
+    this.joystickState.y = 0;
+  }
+
+  private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (this.isPlayerDying || this.activeModal !== 'none' || pointer.id !== this.activePointerId) {
+      return;
+    }
+    if (!pointer.isDown) {
+      this.resetJoystick();
+      return;
+    }
+
+    const dpr = getRenderDpr();
+    const { maxDistance, deadZone } = gameConfig.joystick;
+    const output = computeJoystickOutput(
+      this.originX,
+      this.originY,
+      pointer.x / dpr,
+      pointer.y / dpr,
+      maxDistance,
+      deadZone,
+    );
+
+    this.knobImage?.setPosition(output.knobX, output.knobY);
+    this.joystickState.active = true;
+    this.joystickState.x = output.vector.x;
+    this.joystickState.y = output.vector.y;
+  }
+
+  private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (pointer.id !== this.activePointerId) {
+      return;
+    }
+    this.resetJoystick();
+  }
+
+  private resetJoystick(): void {
+    this.activePointerId = null;
+    this.baseRing?.setVisible(false);
+    this.knobImage?.setVisible(false);
+    this.joystickState.active = false;
+    this.joystickState.x = 0;
+    this.joystickState.y = 0;
+  }
+
+  private getFpsColor(fps: number): string {
+    if (fps >= 50) return UI_THEME.positiveHex;
+    if (fps >= 30) return UI_THEME.goldBrightHex;
+    return UI_THEME.negativeHex;
+  }
+
+  private onShutdown(): void {
+    this.isShutDown = true;
+
+    this.input.off(Phaser.Input.Events.POINTER_DOWN, this.onPointerDown, this);
+    this.input.off(Phaser.Input.Events.POINTER_MOVE, this.onPointerMove, this);
+    this.input.off(Phaser.Input.Events.POINTER_UP, this.onPointerUp, this);
+    this.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.onPointerUp, this);
+    this.input.off(Phaser.Input.Events.GAME_OUT, this.resetJoystick, this);
+    this.game.events.off(Phaser.Core.Events.BLUR, this.resetJoystick, this);
+    this.game.events.off(GAME_EVENTS.RESET_INPUTS, this.resetJoystick, this);
+    this.game.events.off(GAME_EVENTS.REQUEST_PAUSE, this.onRequestPause, this);
+    this.game.events.off(GAME_EVENTS.PLAYER_DAMAGED, this.onPlayerDamaged, this);
+    this.game.events.off(GAME_EVENTS.PLAYER_DYING, this.onPlayerDying, this);
+    this.game.events.off(GAME_EVENTS.LEVEL_UP, this.onLevelUpTriggered, this);
+    this.game.events.off(GAME_EVENTS.CHEST_OPENED, this.onChestOpened, this);
+    this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
+    this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
+    this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
+
+    if (this.modalKeys) {
+      for (const key of Object.values(this.modalKeys)) {
+        key.removeAllListeners();
+        this.input.keyboard?.removeKey(key, true, false);
+      }
+      this.modalKeys = undefined;
+    }
+
+    this.debugPanel?.destroy();
+    this.debugPanel = undefined;
+
+    this.pauseButtonContainer?.destroy();
+    this.muteButtonContainer?.destroy();
+    this.frenzyContainer?.destroy();
+    this.frenzyContainer = undefined;
+    this.frenzyBarFill = undefined;
+    this.frenzyLabelText = undefined;
+    this.damageVignetteContainer?.removeAll(true);
+    this.pauseContainer?.removeAll(true);
+    this.destroyChestSequence();
+    this.destroyLevelUpModalContents();
+    this.pauseOptions = [];
+    this.resetJoystick();
+  }
+}

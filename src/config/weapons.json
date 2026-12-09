@@ -1,0 +1,47 @@
+{
+  "stone": {
+    "id": "stone",
+    "name": "Piedra Arrojadiza",
+    "textureKey": "white-circle",
+    "spritePath": "public/assets/weapons/stone.png",
+    "size": 12,
+    "radius": 6,
+    "color": "#fde047",
+    "damage": 10,
+    "cooldownMs": 420,
+    "projectileSpeed": 540,
+    "range": 520,
+    "lifetimeMs": 1300,
+    "pierce": 1
+  },
+  "crossbow": {
+    "id": "crossbow",
+    "name": "Ballesta Medieval",
+    "textureKey": "white-diamond",
+    "spritePath": "public/assets/weapons/crossbow.png",
+    "size": 16,
+    "radius": 7,
+    "color": "#93c5fd",
+    "damage": 22,
+    "cooldownMs": 680,
+    "projectileSpeed": 760,
+    "range": 620,
+    "lifetimeMs": 1300,
+    "pierce": 2
+  },
+  "laser": {
+    "id": "laser",
+    "name": "Pulso Láser",
+    "textureKey": "white-bolt",
+    "spritePath": "public/assets/weapons/laser.png",
+    "size": 20,
+    "radius": 7,
+    "color": "#22d3ee",
+    "damage": 32,
+    "cooldownMs": 320,
+    "projectileSpeed": 980,
+    "range": 680,
+    "lifetimeMs": 1100,
+    "pierce": 3
+  }
+}
