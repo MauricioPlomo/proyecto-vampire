@@ -245,6 +245,15 @@ export interface UserSettings {
 
 export type EnemyArchetype = 'chaser' | 'shooter' | 'charger' | 'boss';
 
+/** Unique telegraphed attacks used by each era boss. */
+export type BossAbilityId =
+  | 'seismic_slam'
+  | 'magma_rain'
+  | 'spore_nova'
+  | 'cursed_pools'
+  | 'laser_sweep'
+  | 'missile_barrage';
+
 export interface EnemyConfig {
   id: string;
   name: string;
@@ -278,6 +287,9 @@ export interface EnemyConfig {
   dashDurationMs?: number;
   dashSpeedMultiplier?: number;
   dashCooldownMs?: number;
+  /** Bosses cycle through these attacks in order, each with an 0.85 s ground telegraph. */
+  bossAbilities?: BossAbilityId[];
+  bossAbilityIntervalMs?: number;
 }
 
 export type WeaponKind = 'projectile' | 'orbit' | 'aura' | 'chain';

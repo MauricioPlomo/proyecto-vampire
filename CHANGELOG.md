@@ -2,6 +2,17 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 00:45 — Jefes con patrones propios, arena despejada y orbitales destructivos
+### Añadido
+- Ataques exclusivos por jefe con aviso rojo/naranja en el suelo de 850 ms: Titán de Obsidiana (Golpe Sísmico y Lluvia de Magma), Señor de la Plaga (Nova de Esporas con 2 huecos y Charcos Malditos con 3 diablillos) y Núcleo Omega (Barrido Láser de 120° y Descarga de Misiles en cruz).
+- `FxSystem.bossZone`, `bossBeam` y `bossImpact` con pools reutilizables (10 zonas y 4 haces) para telegrafiar y resolver los golpes sin crear objetos por frame.
+- `AudioSystem.playBossDefeat`: fanfarria triunfal de metales y timbal que atenúa la música al 30% durante 1,2 s; se dispara al morir cualquier jefe.
+- Tests de reducción de spawn con jefe activo y de colisión de esquirlas orbitales con rompibles; `npm test` pasa a 32/32.
+### Modificado
+- `WaveSystem` reduce el tope de enemigos normales al 25% y alarga el intervalo de spawn ×1,5 mientras haya un jefe de era vivo.
+- Las Piedras Orbitales comprueban `propSpatialGrid` con enfriamiento por rompible y rompen tinajas, barriles y cápsulas al pasar.
+- `enemies.json` declara `bossAbilities` y `bossAbilityIntervalMs` para los tres jefes; `Enemy` reinicia `bossAttackIndex` en cada spawn.
+
 ## 2026-12-10 00:10 — Presencia de eventos, frenesí visible y Ulti accesible en DEV
 ### Añadido
 - `AudioSystem.playEventAlert`: impacto grave cinematográfico con sub-bass descendente, estruendo metálico y acorde de cuerno de guerra detunado, audible por encima de música y disparos.

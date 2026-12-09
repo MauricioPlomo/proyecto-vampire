@@ -292,7 +292,9 @@
     "coinDropChance": 1,
     "coinDropCount": 6,
     "coinValue": 5,
-    "knockbackResistance": 0.9
+    "knockbackResistance": 0.9,
+    "bossAbilities": ["seismic_slam", "magma_rain"],
+    "bossAbilityIntervalMs": 2400
   },
   "boss_medieval": {
     "id": "boss_medieval",
@@ -314,7 +316,9 @@
     "coinDropChance": 1,
     "coinDropCount": 8,
     "coinValue": 6,
-    "knockbackResistance": 0.92
+    "knockbackResistance": 0.92,
+    "bossAbilities": ["spore_nova", "cursed_pools"],
+    "bossAbilityIntervalMs": 2500
   },
   "boss_future": {
     "id": "boss_future",
@@ -336,6 +340,8 @@
     "coinDropChance": 1,
     "coinDropCount": 10,
     "coinValue": 8,
-    "knockbackResistance": 0.95
+    "knockbackResistance": 0.95,
+    "bossAbilities": ["laser_sweep", "missile_barrage"],
+    "bossAbilityIntervalMs": 2600
   }
 }

@@ -17,6 +17,12 @@ import {
   type ObstacleRect,
 } from '../src/core/obstacles';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
+import { collectOrbitPropHits, pruneOrbitHits } from '../src/core/orbitHits';
+import {
+  getActiveEnemyCap,
+  getAvailableSpawnSlots,
+  getBossAdjustedSpawnInterval,
+} from '../src/core/waveScaling';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
 import { erasData, gameConfig } from '../src/config';
 import { EraSystem } from '../src/systems/EraSystem';
@@ -252,6 +258,66 @@ describe('GameState', () => {
 
     expect(picks).toHaveLength(3);
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+});
+
+describe('boss wave budget', () => {
+  it('cuts the normal-enemy cap to 25% and slows spawns while a boss lives', () => {
+    expect(getActiveEnemyCap(80, false)).toBe(80);
+    expect(getActiveEnemyCap(80, true)).toBe(20);
+    expect(getActiveEnemyCap(3, true)).toBe(1);
+
+    expect(getAvailableSpawnSlots(80, 18, true)).toBe(2);
+    expect(getAvailableSpawnSlots(80, 30, true)).toBe(0);
+
+    expect(getBossAdjustedSpawnInterval(1000, false)).toBe(1000);
+    expect(getBossAdjustedSpawnInterval(1000, true)).toBe(1500);
+  });
+});
+
+describe('orbital shard collisions', () => {
+  it('hits breakable props once per cooldown and ignores out-of-range ones', () => {
+    const urn = { id: 7, x: 0, y: 0, radius: 14, active: true };
+    const hits: (typeof urn)[] = [];
+    const hitUntil = new Map<string, number>();
+
+    collectOrbitPropHits(10, 0, 12, [urn], hitUntil, 'orbit_stone', 1000, 420, hits);
+    expect(hits).toEqual([urn]);
+
+    hits.length = 0;
+    collectOrbitPropHits(10, 0, 12, [urn], hitUntil, 'orbit_stone', 1200, 420, hits);
+    expect(hits).toHaveLength(0);
+
+    collectOrbitPropHits(10, 0, 12, [urn], hitUntil, 'orbit_stone', 1420, 420, hits);
+    expect(hits).toEqual([urn]);
+
+    hits.length = 0;
+    collectOrbitPropHits(400, 0, 12, [urn], hitUntil, 'orbit_stone', 3000, 420, hits);
+    expect(hits).toHaveLength(0);
+
+    urn.active = false;
+    collectOrbitPropHits(0, 0, 12, [urn], hitUntil, 'orbit_stone', 4000, 420, hits);
+    expect(hits).toHaveLength(0);
+  });
+
+  it('keeps separate cooldowns per prop and prunes expired keys', () => {
+    const barrel = { id: 1, x: 0, y: 0, radius: 12, active: true };
+    const capsule = { id: 2, x: 20, y: 0, radius: 12, active: true };
+    const hits: (typeof barrel)[] = [];
+    const hitUntil = new Map<string, number>();
+
+    collectOrbitPropHits(10, 0, 14, [barrel, capsule], hitUntil, 'orbit_stone', 500, 300, hits);
+    expect(hits).toHaveLength(2);
+
+    hits.length = 0;
+    collectOrbitPropHits(10, 0, 14, [barrel, capsule], hitUntil, 'orbit_stone', 700, 300, hits);
+    expect(hits).toHaveLength(0);
+
+    for (let i = 0; i < 700; i += 1) {
+      hitUntil.set(`orbit_stone:prop:${1000 + i}`, 0);
+    }
+    pruneOrbitHits(hitUntil, 1000);
+    expect(hitUntil.size).toBeLessThan(700);
   });
 });
 

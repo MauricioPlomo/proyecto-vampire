@@ -477,6 +477,51 @@ export class AudioSystem {
     this.triggerTone(ctx, 'triangle', 196.0, 146.83, 0.38, 0.2, now + 0.08);
   }
 
+  /**
+   * Triumphant boss-kill fanfare. The era music ducks to 30% for 1.2 s so the
+   * brass call and final chord land cleanly over the mix.
+   */
+  public playBossDefeat(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.duckMusic(1.2);
+
+    // Timpani impact under a rising brass call.
+    this.triggerTone(ctx, 'sine', 62, 30, 0.9, 0.3, now);
+    this.triggerNoiseBurst(ctx, 3200, 260, 0.9, 0.7, 0.14, now);
+    const call = [261.63, 329.63, 392.0, 523.25];
+    for (let i = 0; i < call.length; i += 1) {
+      const t = now + 0.12 + i * 0.14;
+      this.triggerTone(ctx, 'sawtooth', call[i], call[i] * 1.01, 0.3, 0.2, t);
+      this.triggerTone(ctx, 'triangle', call[i] * 2, call[i] * 2, 0.26, 0.1, t + 0.01);
+    }
+
+    // Final heroic chord with a high sparkle.
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    for (let i = 0; i < chord.length; i += 1) {
+      const t = now + 0.72 + i * 0.02;
+      this.triggerTone(ctx, 'triangle', chord[i], chord[i] * 1.005, 0.85, 0.2, t);
+      this.triggerTone(ctx, 'sine', chord[i] * 2, chord[i] * 2, 0.6, 0.07, t + 0.015);
+    }
+  }
+
+  /** Briefly lowers the music bus so a victory fanfare can shine through. */
+  private duckMusic(durationSec: number): void {
+    if (!this.ctx || !this.musicGain || this.muted) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const level = Math.max(0.0001, this.musicLevel * this.musicBusLevel);
+    const gain = this.musicGain.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(level, now);
+    gain.linearRampToValueAtTime(level * 0.3, now + 0.08);
+    gain.setValueAtTime(level * 0.3, now + durationSec);
+    gain.linearRampToValueAtTime(level, now + durationSec + 0.35);
+  }
+
   /** Heavy descending bass sweep played during the player death sequence. */
   public playPlayerDeath(): void {
     const ctx = this.readyContext();

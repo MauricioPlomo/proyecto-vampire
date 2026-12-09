@@ -46,6 +46,8 @@ export class Enemy implements SpatialEntity {
   public actionCooldownMs = 0;
   public dashDirX = 0;
   public dashDirY = 0;
+  /** Rotates the boss attack pattern so both specials alternate fairly. */
+  public bossAttackIndex = 0;
 
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly rim: Phaser.GameObjects.Sprite;
@@ -137,6 +139,7 @@ export class Enemy implements SpatialEntity {
 
     this.aiPhase = 'chase';
     this.aiTimerMs = 0;
+    this.bossAttackIndex = 0;
     this.actionCooldownMs =
       this.archetype === 'shooter' || this.archetype === 'charger'
         ? 450 + Math.random() * 650

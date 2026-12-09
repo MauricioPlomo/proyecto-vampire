@@ -1,5 +1,10 @@
 import Phaser from 'phaser';
 import { distanceSquared } from '../core/math';
+import {
+  getActiveEnemyCap,
+  getAvailableSpawnSlots,
+  getBossAdjustedSpawnInterval,
+} from '../core/waveScaling';
 import type { ObjectPool } from '../core/ObjectPool';
 import type {
   EnemyArchetype,
@@ -162,9 +167,13 @@ export class WaveSystem {
       }
     }
 
+    const bossAlive = this.getActiveBoss() !== null;
     const effectiveIntervalMs = Math.max(
       140,
-      this.baseSpawnIntervalMs * this.spawnIntervalFactor,
+      getBossAdjustedSpawnInterval(
+        this.baseSpawnIntervalMs * this.spawnIntervalFactor,
+        bossAlive,
+      ),
     );
 
     this.spawnTimerMs += dtMs;
@@ -174,7 +183,11 @@ export class WaveSystem {
     this.spawnTimerMs -= effectiveIntervalMs;
 
     this.reclaimDistantNormalEnemies(this.enemiesPerSpawn, camera, player);
-    const availableAutoSlots = this.waveConfig.maxAutoEnemies - this.enemyPool.activeCount;
+    const availableAutoSlots = getAvailableSpawnSlots(
+      this.waveConfig.maxAutoEnemies,
+      this.enemyPool.activeCount,
+      bossAlive,
+    );
     if (availableAutoSlots <= 0) {
       return;
     }
@@ -195,10 +208,11 @@ export class WaveSystem {
     const halfW = (bounds.right - bounds.left) * 0.5;
     const halfH = (bounds.bottom - bounds.top) * 0.5;
     const halfDiagSq = halfW * halfW + halfH * halfH;
-    const pressureRatio =
-      this.waveConfig.maxAutoEnemies > 0
-        ? this.enemyPool.activeCount / this.waveConfig.maxAutoEnemies
-        : 0;
+    const activeCap = getActiveEnemyCap(
+      this.waveConfig.maxAutoEnemies,
+      this.getActiveBoss() !== null,
+    );
+    const pressureRatio = activeCap > 0 ? this.enemyPool.activeCount / activeCap : 0;
     const mult =
       pressureRatio >= 0.85
         ? Math.min(this.waveConfig.despawnDistanceMultiplier, 1.15)
@@ -384,7 +398,11 @@ export class WaveSystem {
     }
 
     this.reclaimDistantNormalEnemies(cfg.count, camera, player);
-    const available = Math.max(0, this.waveConfig.maxAutoEnemies - this.enemyPool.activeCount);
+    const available = getAvailableSpawnSlots(
+      this.waveConfig.maxAutoEnemies,
+      this.enemyPool.activeCount,
+      this.getActiveBoss() !== null,
+    );
     const spawnCount = Math.min(cfg.count, available);
     if (spawnCount <= 0) {
       return 0;
@@ -538,7 +556,10 @@ export class WaveSystem {
     camera: Phaser.Cameras.Scene2D.Camera,
     player?: PlayerMotionRef,
   ): void {
-    let overflow = this.enemyPool.activeCount + neededSlots - this.waveConfig.maxAutoEnemies;
+    let overflow =
+      this.enemyPool.activeCount +
+      neededSlots -
+      getActiveEnemyCap(this.waveConfig.maxAutoEnemies, this.getActiveBoss() !== null);
     if (overflow <= 0) {
       return;
     }

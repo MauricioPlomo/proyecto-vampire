@@ -388,6 +388,7 @@ export class GameScene extends Phaser.Scene {
       spatialGrid: this.spatialGrid,
       breakablePropPool: this.breakablePropPool,
       propSpatialGrid: this.propSpatialGrid,
+      enemiesRegistry: enemiesConfig,
       obstacles: this.obstacleSystem,
       weaponsRegistry: weaponsConfig,
       gameState: this.gameState,
@@ -395,6 +396,7 @@ export class GameScene extends Phaser.Scene {
         this.pickupSystem?.spawnGem(enemy.x, enemy.y, enemy.xpValue);
         if (enemy.isBoss) {
           this.pickupSystem?.spawnChest(enemy.x, enemy.y, enemy.isFinalBoss);
+          this.audioSystem?.playBossDefeat();
         } else if (Math.random() < pickupsData.enemyDropChance) {
           this.pickupSystem?.spawnRandomWorldPickup(enemy.x, enemy.y);
         }

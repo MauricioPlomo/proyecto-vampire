@@ -6,10 +6,23 @@ import {
   approxOctagonalDistance,
   circlesOverlap,
   normalizeVector,
+  shortestAngleDelta,
 } from '../core/math';
+import {
+  collectOrbitPropHits,
+  orbitHitKey,
+  pruneOrbitHits,
+  recordOrbitHit,
+  shouldApplyOrbitHit,
+} from '../core/orbitHits';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
-import type { SpatialEntity, WeaponConfig } from '../core/types';
+import type {
+  BossAbilityId,
+  EnemyConfig,
+  SpatialEntity,
+  WeaponConfig,
+} from '../core/types';
 import type { BreakableProp } from '../entities/BreakableProp';
 import { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
@@ -26,6 +39,43 @@ const TAU = Math.PI * 2;
 const FLANK_COS = 0.82;
 const FLANK_SIN = 0.57;
 
+const BOSS_TELEGRAPH_MS = 850;
+const BOSS_ABILITY_INTERVAL_MS = 2400;
+const BOSS_SLAM_RADIUS = 230;
+const BOSS_NOVA_TELEGRAPH_RADIUS = 150;
+const BOSS_SWEEP_DURATION_MS = 1400;
+const BOSS_SWEEP_ARC = (Math.PI * 2) / 3;
+const BOSS_BEAM_LENGTH = 620;
+const BOSS_BEAM_HALF_WIDTH = 0.08;
+const BOSS_MISSILE_OFFSET = 130;
+const BOSS_MISSILE_RADIUS = 64;
+const BOSS_HAZARD_LIFETIME_MS = 5200;
+const BOSS_HAZARD_TICK_MS = 700;
+const MAX_BOSS_HAZARDS = 6;
+
+interface BossZone {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+interface BossHazard extends BossZone {
+  untilMs: number;
+  nextTickMs: number;
+  damage: number;
+}
+
+interface BossAbilityState {
+  phase: 'cooldown' | 'telegraph' | 'sweep';
+  timerMs: number;
+  sweepElapsedMs: number;
+  ability: BossAbilityId | null;
+  zones: BossZone[];
+  angle: number;
+  damage: number;
+  beamFxMs: number;
+}
+
 export interface CombatSystemDeps {
   scene: Phaser.Scene;
   enemyPool: ObjectPool<Enemy>;
@@ -34,6 +84,7 @@ export interface CombatSystemDeps {
   spatialGrid: SpatialGrid<Enemy>;
   breakablePropPool?: ObjectPool<BreakableProp>;
   propSpatialGrid?: SpatialGrid<BreakableProp>;
+  enemiesRegistry?: Record<string, EnemyConfig>;
   obstacles?: ObstacleCollider;
   weaponsRegistry: Record<string, WeaponConfig>;
   gameState: GameState;
@@ -57,6 +108,7 @@ export class CombatSystem {
   private readonly spatialGrid: SpatialGrid<Enemy>;
   private readonly breakablePropPool?: ObjectPool<BreakableProp>;
   private readonly propSpatialGrid?: SpatialGrid<BreakableProp>;
+  private readonly enemiesRegistry?: Record<string, EnemyConfig>;
   private readonly obstacles?: ObstacleCollider;
   private readonly weaponsRegistry: Record<string, WeaponConfig>;
   private readonly gameState: GameState;
@@ -70,10 +122,13 @@ export class CombatSystem {
 
   private readonly nearbyBuffer: Enemy[] = [];
   private readonly nearbyPropBuffer: BreakableProp[] = [];
+  private readonly orbitalPropHits: BreakableProp[] = [];
   private readonly weaponCooldowns = new Map<string, number>();
   private readonly orbitSprites = new Map<string, Phaser.GameObjects.Sprite[]>();
   private readonly orbitHitUntil = new Map<string, number>();
   private readonly chainBuffer: Enemy[] = [];
+  private readonly bossStates = new Map<number, BossAbilityState>();
+  private readonly bossHazards: BossHazard[] = [];
   private elapsedMs = 0;
   private trailAccumulatorMs = 0;
 
@@ -85,6 +140,7 @@ export class CombatSystem {
     this.spatialGrid = deps.spatialGrid;
     this.breakablePropPool = deps.breakablePropPool;
     this.propSpatialGrid = deps.propSpatialGrid;
+    this.enemiesRegistry = deps.enemiesRegistry;
     this.obstacles = deps.obstacles;
     this.weaponsRegistry = deps.weaponsRegistry;
     this.gameState = deps.gameState;
@@ -100,6 +156,7 @@ export class CombatSystem {
     this.elapsedMs += dtMs;
     this.rebuildSpatialGrid();
     this.updateEnemies(dtSeconds, dtMs, player);
+    this.updateBossHazards(player);
     this.updateOrbitWeapons(dtMs, player);
     this.updateAutoFire(dtMs, player);
     this.updateProjectiles(dtSeconds, dtMs, player);
@@ -163,7 +220,10 @@ export class CombatSystem {
     this.weaponCooldowns.clear();
     this.nearbyBuffer.length = 0;
     this.nearbyPropBuffer.length = 0;
+    this.orbitalPropHits.length = 0;
     this.orbitHitUntil.clear();
+    this.bossStates.clear();
+    this.bossHazards.length = 0;
     this.elapsedMs = 0;
     for (const sprites of this.orbitSprites.values()) {
       for (let i = 0; i < sprites.length; i += 1) {
@@ -205,12 +265,19 @@ export class CombatSystem {
       const dy = player.y - enemy.y;
       const distSq = dx * dx + dy * dy;
 
-      if (enemy.archetype === 'shooter') {
-        this.stepShooterAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
-      } else if (enemy.archetype === 'charger') {
-        this.stepChargerAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
-      } else {
-        this.stepChaserSteering(enemy, dtSeconds, player, dx, dy, distSq);
+      // A boss holds position while its telegraphed special resolves, so the
+      // marked ground zones stay exactly where the player was warned.
+      const bossLocked =
+        enemy.archetype === 'boss' && this.stepBossAbilities(enemy, dtMs, player);
+
+      if (!bossLocked) {
+        if (enemy.archetype === 'shooter') {
+          this.stepShooterAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
+        } else if (enemy.archetype === 'charger') {
+          this.stepChargerAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
+        } else {
+          this.stepChaserSteering(enemy, dtSeconds, player, dx, dy, distSq);
+        }
       }
 
       enemy.stepKnockback(dtSeconds);
@@ -363,6 +430,350 @@ export class CombatSystem {
       enemy.x += dx * invDist * enemy.speed * dtSeconds;
       enemy.y += dy * invDist * enemy.speed * dtSeconds;
     }
+  }
+
+  /**
+   * Runs one boss attack cycle: cooldown → 0.85 s ground telegraph → strike.
+   * Returns true while the boss must stay planted (telegraph and laser sweep).
+   */
+  private stepBossAbilities(enemy: Enemy, dtMs: number, player: Player): boolean {
+    const abilities = enemy.configRef?.bossAbilities;
+    if (!abilities || abilities.length === 0) {
+      return false;
+    }
+
+    let state = this.bossStates.get(enemy.id);
+    if (!state) {
+      state = {
+        phase: 'cooldown',
+        timerMs: 1000 + Math.random() * 500,
+        sweepElapsedMs: 0,
+        ability: null,
+        zones: [],
+        angle: 0,
+        damage: 0,
+        beamFxMs: 0,
+      };
+      this.bossStates.set(enemy.id, state);
+    }
+
+    state.timerMs -= dtMs;
+
+    if (state.phase === 'sweep') {
+      this.stepLaserSweep(enemy, state, dtMs, player);
+      return true;
+    }
+
+    if (state.phase === 'telegraph') {
+      if (state.timerMs <= 0) {
+        this.fireBossAbility(enemy, state, player);
+      }
+      return true;
+    }
+
+    if (state.timerMs <= 0) {
+      this.startBossTelegraph(enemy, state, player, abilities);
+    }
+    return false;
+  }
+
+  /** Picks the next attack, marks the ground and warns with the boss horn. */
+  private startBossTelegraph(
+    enemy: Enemy,
+    state: BossAbilityState,
+    player: Player,
+    abilities: BossAbilityId[],
+  ): void {
+    const ability = abilities[enemy.bossAttackIndex % abilities.length];
+    enemy.bossAttackIndex += 1;
+    state.ability = ability;
+    state.phase = 'telegraph';
+    state.timerMs = BOSS_TELEGRAPH_MS;
+    state.sweepElapsedMs = 0;
+    state.beamFxMs = 0;
+    state.zones.length = 0;
+    state.damage = Math.max(8, Math.round(enemy.contactDamage * 1.25));
+    const warningColor = 0xff4d2e;
+
+    if (ability === 'seismic_slam') {
+      state.zones.push({ x: enemy.x, y: enemy.y, radius: BOSS_SLAM_RADIUS });
+    } else if (ability === 'magma_rain') {
+      this.addZonesAroundPlayer(state.zones, player, 3, 74, 168);
+    } else if (ability === 'spore_nova') {
+      state.zones.push({ x: enemy.x, y: enemy.y, radius: BOSS_NOVA_TELEGRAPH_RADIUS });
+    } else if (ability === 'cursed_pools') {
+      this.addZonesAroundPlayer(state.zones, player, 2, 70, 132);
+    } else if (ability === 'laser_sweep') {
+      state.angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+      this.fxSystem?.bossBeam(
+        enemy.x,
+        enemy.y,
+        state.angle,
+        BOSS_BEAM_LENGTH,
+        0xffa14d,
+        BOSS_TELEGRAPH_MS,
+        7,
+      );
+    } else {
+      // Missile barrage: four cross points around the hero's current position.
+      state.zones.push(
+        { x: player.x, y: player.y - BOSS_MISSILE_OFFSET, radius: BOSS_MISSILE_RADIUS },
+        { x: player.x, y: player.y + BOSS_MISSILE_OFFSET, radius: BOSS_MISSILE_RADIUS },
+        { x: player.x - BOSS_MISSILE_OFFSET, y: player.y, radius: BOSS_MISSILE_RADIUS },
+        { x: player.x + BOSS_MISSILE_OFFSET, y: player.y, radius: BOSS_MISSILE_RADIUS },
+      );
+    }
+
+    for (let i = 0; i < state.zones.length; i += 1) {
+      const zone = state.zones[i];
+      this.fxSystem?.bossZone(
+        zone.x,
+        zone.y,
+        zone.radius,
+        warningColor,
+        BOSS_TELEGRAPH_MS,
+        0.13,
+      );
+    }
+    this.audioSystem?.playBossSpawn();
+  }
+
+  /** Resolves the telegraphed attack according to the boss's own pattern. */
+  private fireBossAbility(
+    enemy: Enemy,
+    state: BossAbilityState,
+    player: Player,
+  ): void {
+    const ability = state.ability;
+    const damage = state.damage;
+
+    if (ability === 'seismic_slam') {
+      this.fxSystem?.bossImpact(enemy.x, enemy.y, BOSS_SLAM_RADIUS, 0xff7a18);
+      for (let i = 0; i < state.zones.length; i += 1) {
+        const zone = state.zones[i];
+        this.damagePlayerInZone(player, zone.x, zone.y, zone.radius, damage, 0xff7a18);
+      }
+    } else if (ability === 'magma_rain') {
+      for (let i = 0; i < state.zones.length; i += 1) {
+        const zone = state.zones[i];
+        this.fxSystem?.bossImpact(zone.x, zone.y, zone.radius, 0xff7a18);
+        this.damagePlayerInZone(player, zone.x, zone.y, zone.radius, damage, 0xff7a18);
+      }
+    } else if (ability === 'spore_nova') {
+      // 12 slots with two deliberate gaps: a slow ring you can walk through.
+      const slots = 12;
+      for (let i = 0; i < slots; i += 1) {
+        if (i === 3 || i === 9) {
+          continue;
+        }
+        const angle = (TAU * i) / slots;
+        this.fireEnemyProjectileAt(
+          enemy,
+          Math.cos(angle),
+          Math.sin(angle),
+          Math.max(6, Math.round(enemy.contactDamage * 0.7)),
+          140,
+          9,
+          18,
+          '#a3e635',
+        );
+      }
+      this.fxSystem?.ring(enemy.x, enemy.y, 210, 0xa3e635, 460, 3);
+    } else if (ability === 'cursed_pools') {
+      for (let i = 0; i < state.zones.length; i += 1) {
+        const zone = state.zones[i];
+        this.addBossHazard(zone.x, zone.y, zone.radius, damage * 0.5);
+        this.fxSystem?.bossZone(
+          zone.x,
+          zone.y,
+          zone.radius,
+          0x84cc16,
+          BOSS_HAZARD_LIFETIME_MS,
+          0.22,
+        );
+      }
+      this.summonMinions(enemy, 'medieval_imp', 3);
+    } else if (ability === 'laser_sweep') {
+      state.phase = 'sweep';
+      state.timerMs = BOSS_SWEEP_DURATION_MS;
+      state.sweepElapsedMs = 0;
+      state.beamFxMs = 0;
+      return;
+    } else if (ability === 'missile_barrage') {
+      for (let i = 0; i < state.zones.length; i += 1) {
+        const zone = state.zones[i];
+        this.fxSystem?.bossImpact(zone.x, zone.y, zone.radius, 0xff7a18);
+        this.damagePlayerInZone(player, zone.x, zone.y, zone.radius, damage, 0xff7a18);
+      }
+    }
+
+    state.phase = 'cooldown';
+    state.timerMs = enemy.configRef?.bossAbilityIntervalMs ?? BOSS_ABILITY_INTERVAL_MS;
+    state.ability = null;
+    state.zones.length = 0;
+  }
+
+  /** Sweeps the Omega laser 120° over 1.4 s, damaging on the current heading. */
+  private stepLaserSweep(
+    enemy: Enemy,
+    state: BossAbilityState,
+    dtMs: number,
+    player: Player,
+  ): void {
+    state.sweepElapsedMs += dtMs;
+    const progress = Math.min(1, state.sweepElapsedMs / BOSS_SWEEP_DURATION_MS);
+    const angle = state.angle + BOSS_SWEEP_ARC * progress;
+
+    state.beamFxMs -= dtMs;
+    if (state.beamFxMs <= 0) {
+      state.beamFxMs = 80;
+      this.fxSystem?.bossBeam(enemy.x, enemy.y, angle, BOSS_BEAM_LENGTH, 0xff3b30, 140, 10);
+    }
+
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    if (
+      !player.isDying &&
+      dx * dx + dy * dy <= BOSS_BEAM_LENGTH * BOSS_BEAM_LENGTH &&
+      Math.abs(shortestAngleDelta(angle, Math.atan2(dy, dx))) <= BOSS_BEAM_HALF_WIDTH &&
+      player.tryTriggerContactHit()
+    ) {
+      this.fxSystem?.hitSpark(player.x, player.y, 0xff3b30, 0, 0);
+      this.applyPlayerDamage(player, state.damage);
+    }
+
+    if (state.timerMs <= 0) {
+      state.phase = 'cooldown';
+      state.timerMs = enemy.configRef?.bossAbilityIntervalMs ?? BOSS_ABILITY_INTERVAL_MS;
+      state.ability = null;
+    }
+  }
+
+  private addZonesAroundPlayer(
+    out: BossZone[],
+    player: Player,
+    count: number,
+    minDistance: number,
+    maxDistance: number,
+  ): void {
+    const baseAngle = Math.random() * TAU;
+    for (let i = 0; i < count; i += 1) {
+      const angle = baseAngle + (TAU * i) / count + (Math.random() - 0.5) * 0.35;
+      const distance = minDistance + Math.random() * (maxDistance - minDistance);
+      out.push({
+        x: player.x + Math.cos(angle) * distance,
+        y: player.y + Math.sin(angle) * distance,
+        radius: 70,
+      });
+    }
+  }
+
+  private damagePlayerInZone(
+    player: Player,
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    color: number,
+  ): void {
+    if (player.isDying) {
+      return;
+    }
+    if (!circlesOverlap(x, y, radius, player.x, player.y, player.radius)) {
+      return;
+    }
+    if (!player.tryTriggerContactHit()) {
+      return;
+    }
+    this.fxSystem?.hitSpark(player.x, player.y, color, 0, 0);
+    this.applyPlayerDamage(player, Math.max(1, Math.round(damage)));
+  }
+
+  private addBossHazard(x: number, y: number, radius: number, damage: number): void {
+    if (this.bossHazards.length >= MAX_BOSS_HAZARDS) {
+      this.bossHazards.shift();
+    }
+    this.bossHazards.push({
+      x,
+      y,
+      radius,
+      untilMs: this.elapsedMs + BOSS_HAZARD_LIFETIME_MS,
+      nextTickMs: this.elapsedMs + 400,
+      damage: Math.max(4, Math.round(damage)),
+    });
+  }
+
+  /** Temporary toxic pools tick damage while the hero stands inside them. */
+  private updateBossHazards(player: Player): void {
+    for (let i = this.bossHazards.length - 1; i >= 0; i -= 1) {
+      const hazard = this.bossHazards[i];
+      if (this.elapsedMs >= hazard.untilMs) {
+        this.bossHazards.splice(i, 1);
+        continue;
+      }
+      if (this.elapsedMs < hazard.nextTickMs) {
+        continue;
+      }
+      hazard.nextTickMs = this.elapsedMs + BOSS_HAZARD_TICK_MS;
+      this.damagePlayerInZone(
+        player,
+        hazard.x,
+        hazard.y,
+        hazard.radius,
+        hazard.damage,
+        0x84cc16,
+      );
+    }
+  }
+
+  private summonMinions(enemy: Enemy, typeId: string, count: number): void {
+    const config = this.enemiesRegistry?.[typeId];
+    if (!config) {
+      return;
+    }
+    for (let i = 0; i < count; i += 1) {
+      const minion = this.enemyPool.acquire();
+      if (!minion) {
+        return;
+      }
+      const angle = (TAU * i) / Math.max(1, count) + Math.random() * 0.4;
+      const distance = enemy.radius + 44 + Math.random() * 38;
+      const x = enemy.x + Math.cos(angle) * distance;
+      const y = enemy.y + Math.sin(angle) * distance;
+      minion.spawn(x, y, config, 1, 1, false);
+      this.fxSystem?.eventPortal(x, y, 0x84cc16);
+    }
+  }
+
+  private fireEnemyProjectileAt(
+    shooter: Enemy,
+    dirX: number,
+    dirY: number,
+    damage: number,
+    speed: number,
+    radius: number,
+    size: number,
+    color: string,
+  ): void {
+    const projectile = this.enemyProjectilePool.acquire();
+    if (!projectile) {
+      return;
+    }
+    const weaponStub: WeaponConfig = {
+      id: 'boss_ability_shot',
+      name: shooter.name,
+      textureKey: 'white-circle',
+      size,
+      radius,
+      color,
+      damage,
+      cooldownMs: 0,
+      projectileSpeed: speed,
+      range: 0,
+      lifetimeMs: 4200,
+      pierce: 1,
+    };
+    projectile.spawn(shooter.x, shooter.y, dirX, dirY, weaponStub, 0);
   }
 
   private fireEnemyProjectile(shooter: Enemy, player: Player): void {
@@ -675,26 +1086,53 @@ export class CombatSystem {
           if (!enemy.active) {
             continue;
           }
-          const key = `${weaponId}:${enemy.id}`;
-          const until = this.orbitHitUntil.get(key) ?? 0;
-          if (this.elapsedMs < until) {
+          const key = orbitHitKey(weaponId, 'enemy', enemy.id);
+          if (!shouldApplyOrbitHit(this.orbitHitUntil, key, this.elapsedMs)) {
             continue;
           }
-          this.orbitHitUntil.set(key, this.elapsedMs + hitCooldownMs);
+          recordOrbitHit(this.orbitHitUntil, key, this.elapsedMs, hitCooldownMs);
           this.applyEnemyDamage(enemy, config.damage * damageScale, config.color, 0, 0, 90);
+        }
+
+        // Orbital shards smash urns, barrels and capsules just like bullets.
+        if (this.propSpatialGrid) {
+          this.propSpatialGrid.queryCircle(
+            orbX,
+            orbY,
+            ORBIT_HIT_RADIUS + 10,
+            this.nearbyPropBuffer,
+          );
+          collectOrbitPropHits(
+            orbX,
+            orbY,
+            ORBIT_HIT_RADIUS + 10,
+            this.nearbyPropBuffer,
+            this.orbitHitUntil,
+            weaponId,
+            this.elapsedMs,
+            hitCooldownMs,
+            this.orbitalPropHits,
+          );
+          for (let p = 0; p < this.orbitalPropHits.length; p += 1) {
+            const prop = this.orbitalPropHits[p];
+            const damage = Math.max(1, Math.round(config.damage * damageScale));
+            prop.takeDamage(damage);
+            this.floatingTextSystem?.spawnDamage(
+              prop.x,
+              prop.y - prop.radius * 0.5,
+              damage,
+              '#d6c7b2',
+            );
+            this.fxSystem?.hitSpark(prop.x, prop.y, 0xd6c7b2, 0, 0);
+            this.audioSystem?.playHit();
+          }
         }
 
         this.fxSystem?.trail(orbX, orbY, color, 5);
       }
     }
 
-    if (this.orbitHitUntil.size > 600) {
-      for (const [key, until] of this.orbitHitUntil) {
-        if (until < this.elapsedMs) {
-          this.orbitHitUntil.delete(key);
-        }
-      }
-    }
+    pruneOrbitHits(this.orbitHitUntil, this.elapsedMs);
   }
 
   private ensureOrbitSprites(
@@ -927,6 +1365,7 @@ export class CombatSystem {
     for (let i = activeEnemies.length - 1; i >= 0; i -= 1) {
       const enemy = activeEnemies[i];
       if (!enemy.active) {
+        this.bossStates.delete(enemy.id);
         this.gameState.addKill();
         this.gameState.addUltimateCharge(
           enemy.isBoss ? ULTIMATE_CHARGE_PER_BOSS : ULTIMATE_CHARGE_PER_KILL,

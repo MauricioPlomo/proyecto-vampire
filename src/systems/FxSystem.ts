@@ -39,6 +39,8 @@ const DEFAULT_BURST: Required<BurstOptions> = {
 };
 
 const RING_POOL_SIZE = 16;
+const BOSS_ZONE_POOL_SIZE = 10;
+const BOSS_BEAM_POOL_SIZE = 4;
 
 /**
  * Lightweight manual particle/line effects layer. It avoids per-hit tweens and
@@ -55,6 +57,10 @@ export class FxSystem {
   private boltCursor = 0;
   private readonly pillars: Phaser.GameObjects.Rectangle[] = [];
   private pillarCursor = 0;
+  private readonly zones: Phaser.GameObjects.Arc[] = [];
+  private zoneCursor = 0;
+  private readonly beams: Phaser.GameObjects.Graphics[] = [];
+  private beamCursor = 0;
 
   constructor(scene: Phaser.Scene, capacity = 200) {
     this.scene = scene;
@@ -113,6 +119,27 @@ export class FxSystem {
         .setActive(false)
         .setVisible(false);
       this.pillars.push(pillar);
+    }
+
+    // Ground markers sit under enemies so the telegraph never hides the danger.
+    for (let i = 0; i < BOSS_ZONE_POOL_SIZE; i += 1) {
+      const zone = scene.add
+        .circle(0, 0, 10, 0xffffff, 0.12)
+        .setStrokeStyle(3, 0xffffff, 0.85)
+        .setDepth(3)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setActive(false)
+        .setVisible(false);
+      this.zones.push(zone);
+    }
+
+    for (let i = 0; i < BOSS_BEAM_POOL_SIZE; i += 1) {
+      const beam = scene.add
+        .graphics()
+        .setDepth(13)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setVisible(false);
+      this.beams.push(beam);
     }
   }
 
@@ -391,6 +418,102 @@ export class FxSystem {
     });
   }
 
+  /**
+   * Red/orange ground telegraph circle for boss attacks. It grows quickly and
+   * fades out exactly when the strike lands, without allocating new objects.
+   */
+  public bossZone(
+    x: number,
+    y: number,
+    radius: number,
+    color: number,
+    durationMs: number,
+    fillAlpha = 0.14,
+  ): void {
+    const zone = this.zones[this.zoneCursor % this.zones.length];
+    this.zoneCursor += 1;
+    this.scene.tweens.killTweensOf(zone);
+    zone
+      .setPosition(x, y)
+      .setRadius(Math.max(6, radius))
+      .setFillStyle(color, fillAlpha)
+      .setStrokeStyle(3, color, 0.85)
+      .setScale(0.7)
+      .setAlpha(0.95)
+      .setActive(true)
+      .setVisible(true);
+
+    this.scene.tweens.add({
+      targets: zone,
+      scaleX: 1,
+      scaleY: 1,
+      duration: Math.min(220, Math.max(90, durationMs)),
+      ease: 'Cubic.easeOut',
+    });
+    this.scene.tweens.add({
+      targets: zone,
+      alpha: 0,
+      delay: Math.max(60, durationMs - 220),
+      duration: 220,
+      ease: 'Cubic.easeIn',
+      onComplete: () => {
+        zone.setActive(false).setVisible(false);
+      },
+    });
+  }
+
+  /** Additive laser beam used by the Omega Core sweep and its telegraph. */
+  public bossBeam(
+    x: number,
+    y: number,
+    angle: number,
+    length: number,
+    color: number,
+    durationMs: number,
+    width = 9,
+  ): void {
+    const g = this.beams[this.beamCursor % this.beams.length];
+    this.beamCursor += 1;
+    this.scene.tweens.killTweensOf(g);
+    const endX = x + Math.cos(angle) * length;
+    const endY = y + Math.sin(angle) * length;
+
+    g.clear().setAlpha(1).setVisible(true);
+    g.lineStyle(width * 3, color, 0.1);
+    g.lineBetween(x, y, endX, endY);
+    g.lineStyle(width, color, 0.5);
+    g.lineBetween(x, y, endX, endY);
+    g.lineStyle(Math.max(2, width * 0.32), 0xffffff, 0.9);
+    g.lineBetween(x, y, endX, endY);
+    g.fillStyle(color, 0.35);
+    g.fillCircle(endX, endY, width * 1.1);
+
+    this.scene.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: Math.max(40, durationMs),
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        g.clear().setVisible(false).setAlpha(1);
+      },
+    });
+  }
+
+  /** Heavy boss impact: bright ring plus a short debris burst. */
+  public bossImpact(x: number, y: number, radius: number, color: number): void {
+    this.ring(x, y, radius, color, 460, 4);
+    this.ring(x, y, radius * 0.6, 0xffffff, 280, 2);
+    this.burst(x, y, 14, color, {
+      speedMin: 80,
+      speedMax: 300,
+      sizeMin: 3,
+      sizeMax: 9,
+      lifeMs: 460,
+      drag: 2.2,
+      gravity: 150,
+    });
+  }
+
   /** Full-screen Cataclismo Cronológico blast: layered rings, rays and debris. */
   public ultimateShockwave(x: number, y: number, radius: number, color: number): void {
     this.ring(x, y, radius, color, 640, 5);
@@ -509,6 +632,14 @@ export class FxSystem {
       this.pillars[i].destroy();
     }
     this.pillars.length = 0;
+    for (let i = 0; i < this.zones.length; i += 1) {
+      this.zones[i].destroy();
+    }
+    this.zones.length = 0;
+    for (let i = 0; i < this.beams.length; i += 1) {
+      this.beams[i].destroy();
+    }
+    this.beams.length = 0;
   }
 
   private acquire(): Particle | null {
