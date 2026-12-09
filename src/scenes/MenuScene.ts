@@ -191,6 +191,8 @@ export class MenuScene extends Phaser.Scene {
     this.container = this.add.container(0, 0).setDepth(5);
 
     this.rebuildLayout();
+    // Ambient loop: the scheduler waits for the first user gesture before audio starts.
+    this.audioSystem?.startMusic('stone');
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
@@ -262,6 +264,43 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(1, 0.5);
 
     this.container.add([muteBtn, walletSurface, walletIcon, walletText]);
+
+    // Persistent best-run badge: a visible target that invites one more run.
+    const record = this.saveSystem.getRecord();
+    if (record.runs > 0 && layout.width >= 620) {
+      const recordSurface = this.add.graphics();
+      const recordWidth = Math.min(260, Math.max(190, layout.width * 0.24));
+      drawCraftedSurface(
+        recordSurface,
+        layout.margin + recordWidth / 2,
+        walletCenterY,
+        recordWidth,
+        layout.walletHeight,
+        {
+          fillColor: UI_THEME.cardBg,
+          strokeColor: UI_THEME.bronze,
+          strokeAlpha: 0.35,
+          strokeWidth: 1,
+          radius: 8,
+          topHighlightAlpha: 0.06,
+        },
+      );
+      const recordText = this.add
+        .text(
+          layout.margin + recordWidth / 2,
+          walletCenterY,
+          `Récord ${record.score} · ${record.kills} bajas`,
+          {
+            fontFamily: UI_FONTS.BODY,
+            fontSize: layout.isVeryShort ? '11px' : '12px',
+            fontStyle: '600',
+            color: UI_THEME.goldBrightHex,
+            resolution: dpr,
+          },
+        )
+        .setOrigin(0.5);
+      this.container.add([recordSurface, recordText]);
+    }
 
     // Header block (Display font + signature bronze divider cleanly separated between title and subtitle)
     const headerGroup = this.add.container(0, 0);

@@ -1,0 +1,326 @@
+import Phaser from 'phaser';
+import { gameConfig } from '../config';
+import { getRenderDpr } from '../ui/theme';
+
+interface Particle {
+  sprite: Phaser.GameObjects.Sprite;
+  vx: number;
+  vy: number;
+  lifeMs: number;
+  maxLifeMs: number;
+  drag: number;
+  gravity: number;
+  spin: number;
+  baseSize: number;
+}
+
+export interface BurstOptions {
+  speedMin?: number;
+  speedMax?: number;
+  sizeMin?: number;
+  sizeMax?: number;
+  lifeMs?: number;
+  gravity?: number;
+  drag?: number;
+  angle?: number;
+  spread?: number;
+}
+
+const DEFAULT_BURST: Required<BurstOptions> = {
+  speedMin: 90,
+  speedMax: 260,
+  sizeMin: 3,
+  sizeMax: 7,
+  lifeMs: 380,
+  gravity: 0,
+  drag: 2.6,
+  angle: 0,
+  spread: Math.PI * 2,
+};
+
+const RING_POOL_SIZE = 10;
+
+/**
+ * Lightweight manual particle/line effects layer. It avoids per-hit tweens and
+ * object churn by reusing a fixed sprite pool, so the juice stays cheap even
+ * with hundreds of enemies and projectiles on screen.
+ */
+export class FxSystem {
+  private readonly scene: Phaser.Scene;
+  private readonly particles: Particle[] = [];
+  private cursor = 0;
+  private readonly rings: Phaser.GameObjects.Arc[] = [];
+  private ringCursor = 0;
+  private readonly bolts: Phaser.GameObjects.Graphics[] = [];
+  private boltCursor = 0;
+
+  constructor(scene: Phaser.Scene, capacity = 200) {
+    this.scene = scene;
+    const textureKeys = [
+      gameConfig.textures.circleKey,
+      gameConfig.textures.diamondKey,
+      gameConfig.textures.triangleKey,
+    ];
+
+    for (let i = 0; i < Math.max(1, capacity); i += 1) {
+      const sprite = scene.add
+        .sprite(0, 0, textureKeys[i % textureKeys.length])
+        .setDepth(9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setActive(false)
+        .setVisible(false);
+      this.particles.push({
+        sprite,
+        vx: 0,
+        vy: 0,
+        lifeMs: 0,
+        maxLifeMs: 1,
+        drag: 0,
+        gravity: 0,
+        spin: 0,
+        baseSize: 4,
+      });
+    }
+
+    for (let i = 0; i < RING_POOL_SIZE; i += 1) {
+      const ring = scene.add
+        .circle(0, 0, 10, 0xffffff, 0)
+        .setStrokeStyle(2, 0xffffff, 1)
+        .setDepth(9.5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setActive(false)
+        .setVisible(false);
+      this.rings.push(ring);
+    }
+
+    for (let i = 0; i < 6; i += 1) {
+      const bolt = scene.add.graphics().setDepth(9.6).setVisible(false);
+      this.bolts.push(bolt);
+    }
+  }
+
+  /** Updates every live particle; call once per frame from the game scene. */
+  public update(dtSeconds: number): void {
+    for (let i = 0; i < this.particles.length; i += 1) {
+      const particle = this.particles[i];
+      if (!particle.sprite.active) {
+        continue;
+      }
+
+      particle.lifeMs -= dtSeconds * 1000;
+      if (particle.lifeMs <= 0) {
+        particle.sprite.setActive(false).setVisible(false);
+        continue;
+      }
+
+      const damp = Math.exp(-particle.drag * dtSeconds);
+      particle.vx *= damp;
+      particle.vy = particle.vy * damp + particle.gravity * dtSeconds;
+      particle.sprite.x += particle.vx * dtSeconds;
+      particle.sprite.y += particle.vy * dtSeconds;
+      particle.sprite.rotation += particle.spin * dtSeconds;
+
+      const t = particle.lifeMs / particle.maxLifeMs;
+      const size = particle.baseSize * (0.35 + t * 0.65);
+      particle.sprite.setDisplaySize(size, size);
+      particle.sprite.setAlpha(Math.min(1, t * 1.6));
+    }
+  }
+
+  public burst(x: number, y: number, count: number, color: number, options?: BurstOptions): void {
+    const cfg = { ...DEFAULT_BURST, ...options };
+    for (let i = 0; i < count; i += 1) {
+      const particle = this.acquire();
+      if (!particle) {
+        return;
+      }
+      const angle = cfg.angle + (Math.random() - 0.5) * cfg.spread;
+      const speed = cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin);
+      const size = cfg.sizeMin + Math.random() * (cfg.sizeMax - cfg.sizeMin);
+      const life = cfg.lifeMs * (0.75 + Math.random() * 0.5);
+
+      particle.vx = Math.cos(angle) * speed;
+      particle.vy = Math.sin(angle) * speed;
+      particle.lifeMs = life;
+      particle.maxLifeMs = life;
+      particle.drag = cfg.drag;
+      particle.gravity = cfg.gravity;
+      particle.spin = (Math.random() - 0.5) * 10;
+      particle.baseSize = size;
+
+      particle.sprite
+        .setPosition(x, y)
+        .setTintFill(color)
+        .setAlpha(1)
+        .setDisplaySize(size, size)
+        .setRotation(Math.random() * Math.PI * 2)
+        .setActive(true)
+        .setVisible(true);
+    }
+  }
+
+  /** Small directional sparks when a projectile or AoE damages an enemy. */
+  public hitSpark(x: number, y: number, color: number, dirX = 0, dirY = 0): void {
+    const angle = dirX === 0 && dirY === 0 ? undefined : Math.atan2(dirY, dirX);
+    this.burst(x, y, 5, color, {
+      speedMin: 90,
+      speedMax: 240,
+      sizeMin: 2.5,
+      sizeMax: 6,
+      lifeMs: 260,
+      drag: 3.4,
+      angle: angle ?? 0,
+      spread: angle === undefined ? Math.PI * 2 : 1.5,
+    });
+  }
+
+  /** Bright cone at the player's barrel; sells the auto-fire without art assets. */
+  public muzzleFlash(x: number, y: number, angle: number, color: number): void {
+    this.burst(x + Math.cos(angle) * 18, y + Math.sin(angle) * 18, 4, color, {
+      speedMin: 40,
+      speedMax: 130,
+      sizeMin: 3,
+      sizeMax: 7,
+      lifeMs: 150,
+      drag: 5,
+      angle,
+      spread: 0.7,
+    });
+  }
+
+  /** Lingering additive trail behind a fast projectile. */
+  public trail(x: number, y: number, color: number, size = 6): void {
+    const particle = this.acquire();
+    if (!particle) {
+      return;
+    }
+    const life = 210;
+    particle.vx = 0;
+    particle.vy = 0;
+    particle.lifeMs = life;
+    particle.maxLifeMs = life;
+    particle.drag = 0;
+    particle.gravity = 0;
+    particle.spin = 0;
+    particle.baseSize = size;
+    particle.sprite
+      .setPosition(x, y)
+      .setTintFill(color)
+      .setAlpha(0.55)
+      .setDisplaySize(size, size)
+      .setActive(true)
+      .setVisible(true);
+  }
+
+  public deathBurst(x: number, y: number, color: number, big = false): void {
+    this.burst(x, y, big ? 22 : 10, color, {
+      speedMin: big ? 120 : 70,
+      speedMax: big ? 340 : 210,
+      sizeMin: big ? 5 : 3,
+      sizeMax: big ? 13 : 8,
+      lifeMs: big ? 620 : 380,
+      drag: 2.2,
+      gravity: 120,
+    });
+  }
+
+  /** Expanding shock ring for auras, boss spawns and fusion moments. */
+  public ring(
+    x: number,
+    y: number,
+    radius: number,
+    color: number,
+    durationMs = 300,
+    lineWidth = 2,
+  ): void {
+    const ring = this.rings[this.ringCursor % this.rings.length];
+    this.ringCursor += 1;
+    this.scene.tweens.killTweensOf(ring);
+    ring
+      .setPosition(x, y)
+      .setRadius(Math.max(2, radius * 0.35))
+      .setStrokeStyle(lineWidth, color, 0.95)
+      .setAlpha(0.9)
+      .setActive(true)
+      .setVisible(true);
+
+    this.scene.tweens.add({
+      targets: ring,
+      radius: Math.max(4, radius),
+      alpha: 0,
+      duration: durationMs,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        ring.setActive(false).setVisible(false);
+      },
+    });
+  }
+
+  /** Jagged lightning polyline used by chain weapons, with a soft glow pass. */
+  public lightning(points: { x: number; y: number }[], color: number, durationMs = 150): void {
+    if (points.length < 2) {
+      return;
+    }
+    const g = this.bolts[this.boltCursor % this.bolts.length];
+    this.boltCursor += 1;
+    this.scene.tweens.killTweensOf(g);
+    g.clear().setAlpha(1).setVisible(true);
+
+    const drawPath = (width: number, alpha: number): void => {
+      g.lineStyle(width, color, alpha);
+      g.beginPath();
+      g.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i += 1) {
+        g.lineTo(points[i].x, points[i].y);
+      }
+      g.strokePath();
+    };
+
+    drawPath(7, 0.18);
+    drawPath(2.4, 0.95);
+
+    this.scene.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: durationMs,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        g.clear().setVisible(false).setAlpha(1);
+      },
+    });
+  }
+
+  public destroy(): void {
+    for (let i = 0; i < this.particles.length; i += 1) {
+      this.particles[i].sprite.destroy();
+    }
+    this.particles.length = 0;
+    for (let i = 0; i < this.rings.length; i += 1) {
+      this.rings[i].destroy();
+    }
+    this.rings.length = 0;
+    for (let i = 0; i < this.bolts.length; i += 1) {
+      this.bolts[i].destroy();
+    }
+    this.bolts.length = 0;
+  }
+
+  private acquire(): Particle | null {
+    for (let i = 0; i < this.particles.length; i += 1) {
+      const index = (this.cursor + i) % this.particles.length;
+      if (!this.particles[index].sprite.active) {
+        this.cursor = (index + 1) % this.particles.length;
+        return this.particles[index];
+      }
+    }
+    // Pool exhausted: recycle the next particle so a kill burst still reads.
+    const fallback = this.particles[this.cursor];
+    this.cursor = (this.cursor + 1) % this.particles.length;
+    return fallback ?? null;
+  }
+}
+
+/** Particle counts are resolution independent, but sizes look better on HiDPI. */
+export function fxPixel(value: number): number {
+  return value * Math.min(1.5, getRenderDpr());
+}

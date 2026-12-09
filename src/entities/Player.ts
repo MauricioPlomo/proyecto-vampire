@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
-import { computeWalkPose, stepPosition } from '../core/math';
+import { computeIdlePose, computeWalkPose, stepPosition } from '../core/math';
 import type { GameConfig, Vec2 } from '../core/types';
 
 /**
@@ -17,6 +17,9 @@ export class Player {
 
   private readonly baseSpeed: number;
   private readonly sprite: Phaser.GameObjects.Sprite;
+  private readonly rim: Phaser.GameObjects.Sprite;
+  private readonly outline: Phaser.GameObjects.Sprite;
+  private readonly shadow: Phaser.GameObjects.Ellipse;
   private readonly hpBarBg: Phaser.GameObjects.Rectangle;
   private readonly hpBarFill: Phaser.GameObjects.Rectangle;
   private readonly hpBarWidth: number;
@@ -31,8 +34,11 @@ export class Player {
   private readonly spriteSize: number;
   private readonly defaultTintColor: number;
   private walkPhase = 0;
+  private idleMs = 0;
   private facing = 1;
   private bobOffsetY = 0;
+  private hitSquashMs = 0;
+  private shootPulseMs = 0;
   private lastDisplayWidth = -1;
   private lastDisplayHeight = -1;
   private activeTextureKey = '';
@@ -66,6 +72,21 @@ export class Player {
 
     this.sprite = scene.add.sprite(this.x, this.y, config.textureKey);
     this.sprite.setDepth(10);
+    // Dark contour + warm silhouette frame + grounded shadow, so the hero
+    // never blends into any era floor.
+    this.outline = scene.add
+      .sprite(this.x, this.y, config.textureKey)
+      .setTintFill(0x070a12)
+      .setAlpha(0.7)
+      .setDepth(9.4);
+    this.rim = scene.add
+      .sprite(this.x, this.y, config.textureKey)
+      .setTintFill(0x8ff5ea)
+      .setAlpha(0.45)
+      .setDepth(9.6);
+    this.shadow = scene.add
+      .ellipse(this.x, this.y + config.size * 0.42, config.size * 0.8, config.size * 0.26, 0x000000, 0.36)
+      .setDepth(9);
     this.applyEraSprite(initialEraSpritePath);
 
     const barCfg = config.hpBar;
@@ -120,22 +141,62 @@ export class Player {
     this.y = next.y;
 
     const moved = Math.hypot(this.x - prevX, this.y - prevY);
-    const pose = computeWalkPose(
-      this.walkPhase,
-      moved,
-      this.spriteSize * 0.8,
-      this.spriteSize,
-      moved > 0.01,
-    );
-    this.walkPhase = pose.phase;
-    this.bobOffsetY = pose.bobY;
+    this.idleMs += dtMs;
+    this.hitSquashMs = Math.max(0, this.hitSquashMs - dtMs);
+    this.shootPulseMs = Math.max(0, this.shootPulseMs - dtMs);
+
+    let scaleX = 1;
+    let scaleY = 1;
+    let lean = 0;
+    if (moved > 0.01) {
+      const pose = computeWalkPose(
+        this.walkPhase,
+        moved,
+        this.spriteSize * 0.8,
+        this.spriteSize,
+        true,
+      );
+      this.walkPhase = pose.phase;
+      this.bobOffsetY = pose.bobY;
+      scaleX = pose.scaleX;
+      scaleY = pose.scaleY;
+      lean = pose.lean * this.facing;
+    } else {
+      const idle = computeIdlePose(this.idleMs, this.spriteSize);
+      this.bobOffsetY = idle.bobY;
+      scaleX = idle.scaleX;
+      scaleY = idle.scaleY;
+    }
+
     if (moved > 0.01 && Math.abs(this.x - prevX) > 0.01) {
       this.facing = this.x < prevX ? -1 : 1;
     }
 
-    this.sprite.setPosition(this.x, this.y + this.bobOffsetY);
-    this.sprite.setFlipX(this.facing < 0);
-    this.applyDisplaySize(pose.scaleX, pose.scaleY);
+    if (this.hitSquashMs > 0) {
+      const squash = this.hitSquashMs / 140;
+      scaleX *= 1 + squash * 0.16;
+      scaleY *= 1 - squash * 0.14;
+    }
+    if (this.shootPulseMs > 0) {
+      const pulse = this.shootPulseMs / 90;
+      scaleX *= 1 - pulse * 0.05;
+      scaleY *= 1 - pulse * 0.03;
+    }
+
+    this.sprite
+      .setPosition(this.x, this.y + this.bobOffsetY)
+      .setFlipX(this.facing < 0)
+      .setRotation(lean);
+    this.applyDisplaySize(scaleX, scaleY);
+    this.outline
+      .setPosition(this.x, this.y + this.bobOffsetY)
+      .setFlipX(this.facing < 0)
+      .setRotation(lean);
+    this.rim
+      .setPosition(this.x, this.y + this.bobOffsetY)
+      .setFlipX(this.facing < 0)
+      .setRotation(lean);
+    this.shadow.setPosition(this.x, this.y + this.spriteSize * 0.42);
     this.hpBarBg.setPosition(this.x, this.y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(this.x - this.hpBarWidth / 2, this.y + this.hpBarOffsetY);
 
@@ -166,8 +227,16 @@ export class Player {
     this.x = x;
     this.y = y;
     this.sprite.setPosition(x, y + this.bobOffsetY);
+    this.outline.setPosition(x, y + this.bobOffsetY);
+    this.rim.setPosition(x, y + this.bobOffsetY);
+    this.shadow.setPosition(x, y + this.spriteSize * 0.42);
     this.hpBarBg.setPosition(x, y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(x - this.hpBarWidth / 2, y + this.hpBarOffsetY);
+  }
+
+  /** Tiny recoil pulse whenever an automatic weapon fires. */
+  public playShootPulse(): void {
+    this.shootPulseMs = 90;
   }
 
   /** Freezes player and flashes bright impact color for death hitstop. */
@@ -184,6 +253,9 @@ export class Player {
   /** Hides the player sprite and HP bar when shattering into death fragments. */
   public shatterHide(): void {
     this.sprite.setVisible(false);
+    this.outline.setVisible(false);
+    this.rim.setVisible(false);
+    this.shadow.setVisible(false);
     this.hpBarBg.setVisible(false);
     this.hpBarFill.setVisible(false);
   }
@@ -215,6 +287,7 @@ export class Player {
       this.sprite.setTintFill(this.hitFlashTint);
     }
     this.hitFlashRemainingMs = this.hitFlashDurationMs;
+    this.hitSquashMs = 140;
     return true;
   }
 
@@ -255,6 +328,11 @@ export class Player {
 
     this.sprite.setTexture(visual.textureKey);
     this.sprite.setDisplaySize(this.spriteSize, this.spriteSize);
+    this.outline.setTexture(visual.textureKey);
+    this.outline.setDisplaySize(this.spriteSize * 1.22 + 4, this.spriteSize * 1.22 + 4);
+    this.rim.setTexture(visual.textureKey);
+    this.rim.setTintFill(nextCustom ? 0x8ff5ea : this.defaultTintColor);
+    this.rim.setDisplaySize(this.spriteSize * 1.1 + 2, this.spriteSize * 1.1 + 2);
     this.lastDisplayWidth = this.spriteSize;
     this.lastDisplayHeight = this.spriteSize;
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
@@ -276,11 +354,16 @@ export class Player {
     this.lastDisplayWidth = width;
     this.lastDisplayHeight = height;
     this.sprite.setDisplaySize(width, height);
+    this.rim.setDisplaySize(width * 1.1 + 2, height * 1.1 + 2);
+    this.outline.setDisplaySize(width * 1.22 + 4, height * 1.22 + 4);
   }
 
   /** Releases visual resources when the scene shuts down. */
   public destroy(): void {
     this.sprite.destroy();
+    this.outline.destroy();
+    this.rim.destroy();
+    this.shadow.destroy();
     this.hpBarBg.destroy();
     this.hpBarFill.destroy();
   }

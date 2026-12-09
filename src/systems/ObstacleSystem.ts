@@ -176,69 +176,209 @@ export class ObstacleSystem implements ObstacleCollider {
   private drawObstacle(rect: ObstacleRect): void {
     const width = rect.halfW * 2;
     const height = rect.halfH * 2;
-    const left = rect.cx - rect.halfW;
-    const top = rect.cy - rect.halfH;
     const g = this.graphics;
 
-    // Ground shadow keeps the block readable over busy floor tiles.
-    g.fillStyle(0x000000, 0.24);
-    g.fillRoundedRect(left + 3, top + 5, width, height, Math.min(rect.halfW, rect.halfH, 14));
-
-    g.fillStyle(this.fillColor, 1);
-    g.lineStyle(2, this.edgeColor, 0.85);
+    // Soft contact shadow under every solid shape.
+    g.fillStyle(0x000000, 0.3);
+    g.fillEllipse(rect.cx + 4, rect.cy + rect.halfH * 0.72, width * 1.04, height * 0.42);
 
     if (rect.shape === 'barrier') {
-      const radius = Math.min(rect.halfW, rect.halfH) * 0.5;
-      g.fillRoundedRect(left, top, width, height, radius);
-      g.strokeRoundedRect(left, top, width, height, radius);
-      g.lineStyle(2, this.accentColor, 0.75);
-      if (width >= height) {
-        g.lineBetween(left + 8, rect.cy, left + width - 8, rect.cy);
-      } else {
-        g.lineBetween(rect.cx, top + 8, rect.cx, top + height - 8);
-      }
-      g.fillStyle(this.accentColor, 0.9);
-      g.fillRect(rect.cx - 4, rect.cy - 4, 8, 8);
+      this.drawBarrier(rect);
       return;
     }
 
     if (rect.shape === 'ruin') {
-      g.fillRect(left, top, width, height);
-      g.strokeRect(left, top, width, height);
-      g.lineStyle(1.5, this.accentColor, 0.45);
-      const step = 36;
-      if (width >= height) {
-        for (let x = left + step; x < left + width - 6; x += step) {
-          g.lineBetween(x, top + 4, x, top + height - 4);
-        }
-        g.lineBetween(left, rect.cy, left + width, rect.cy);
-      } else {
-        for (let y = top + step; y < top + height - 6; y += step) {
-          g.lineBetween(left + 4, y, left + width - 4, y);
-        }
-        g.lineBetween(rect.cx, top, rect.cx, top + height);
-      }
+      this.drawRuinedWall(rect);
       return;
     }
 
-    // Rock/boulder: rounded mass with a lit top-left facet and a crack.
-    const radius = Math.min(rect.halfW, rect.halfH) * 0.55;
-    g.fillRoundedRect(left, top, width, height, radius);
-    g.strokeRoundedRect(left, top, width, height, radius);
-    g.fillStyle(this.accentColor, 0.35);
-    g.fillRoundedRect(
-      left + 5,
-      top + 5,
-      width * 0.45,
-      height * 0.32,
-      Math.min(radius, 8),
+    this.drawBoulderCluster(rect);
+  }
+
+  /**
+   * Draws rocks as overlapping irregular boulders instead of rounded boxes.
+   * The shape is deterministic per rect, so the same rock keeps its silhouette
+   * while the player walks away and comes back.
+   */
+  private drawBoulderCluster(rect: ObstacleRect): void {
+    const g = this.graphics;
+    const horizontal = rect.halfW >= rect.halfH;
+    const minHalf = Math.max(9, Math.min(rect.halfW, rect.halfH));
+    const maxHalf = Math.max(rect.halfW, rect.halfH);
+    const count = Math.max(1, Math.min(5, Math.round(maxHalf / Math.max(12, minHalf * 1.15))));
+
+    for (let i = 0; i < count; i += 1) {
+      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const along = t * (maxHalf * 1.55 - minHalf * 0.9);
+      const jitter = this.hash01(rect.cx + i * 31.7, rect.cy - i * 17.3);
+      const across = (jitter - 0.5) * minHalf * 0.5;
+      const cx = horizontal ? rect.cx + along : rect.cx + across;
+      const cy = horizontal ? rect.cy + across : rect.cy + along;
+      const radius = minHalf * (0.92 + jitter * 0.32) * (count === 1 ? 1.18 : 1);
+
+      this.drawRock(cx, cy, radius, rect.variant * 7 + i * 3 + Math.floor(jitter * 100));
+    }
+
+    // Loose pebbles at the base sell the formation as natural rock.
+    g.fillStyle(this.edgeColor, 0.75);
+    for (let p = 0; p < 3; p += 1) {
+      const rnd = this.hash01(rect.cx * 0.7 + p * 53, rect.cy * 0.7 - p * 29);
+      const px = rect.cx + (rnd - 0.5) * rect.halfW * 2.1;
+      const py = rect.cy + rect.halfH * (0.62 + rnd * 0.3);
+      g.fillCircle(px, py, 2 + rnd * 2.6);
+    }
+  }
+
+  private drawRock(cx: number, cy: number, radius: number, seed: number): void {
+    const g = this.graphics;
+    const points = this.buildRockPoints(cx, cy, radius, seed);
+
+    // Base mass.
+    g.fillStyle(this.fillColor, 1);
+    g.fillPoints(points, true);
+
+    // Shaded lower half gives volume without any gradient shader.
+    g.fillStyle(0x000000, 0.22);
+    g.fillEllipse(cx, cy + radius * 0.42, radius * 1.7, radius * 0.82);
+
+    // Lit facet on the upper-left, the direction of the game's key light.
+    const facet = this.buildRockPoints(
+      cx - radius * 0.2,
+      cy - radius * 0.24,
+      radius * 0.56,
+      seed + 11,
     );
-    g.lineStyle(1.5, this.accentColor, 0.5);
+    g.fillStyle(this.accentColor, 0.42);
+    g.fillPoints(facet, true);
+    g.fillStyle(this.edgeColor, 0.32);
+    g.fillPoints(
+      this.buildRockPoints(cx + radius * 0.26, cy + radius * 0.24, radius * 0.34, seed + 23),
+      true,
+    );
+
+    // Crisp silhouette + two hairline cracks.
+    g.lineStyle(2, this.edgeColor, 0.95);
+    g.strokePoints(points, true);
+    g.lineStyle(1.2, 0x000000, 0.32);
+    const a = this.hash01(seed * 1.3, seed * 0.7);
     g.lineBetween(
-      rect.cx - rect.halfW * 0.2,
-      rect.cy - rect.halfH * 0.35,
-      rect.cx + rect.halfW * 0.4,
-      rect.cy + rect.halfH * 0.45,
+      cx + (a - 0.5) * radius * 0.8,
+      cy - radius * 0.55,
+      cx + (a - 0.5) * radius * 0.4,
+      cy + radius * 0.5,
     );
+    g.lineBetween(
+      cx - radius * 0.35,
+      cy + radius * (a - 0.3),
+      cx + radius * 0.2,
+      cy + radius * (0.1 + a * 0.4),
+    );
+  }
+
+  private buildRockPoints(
+    cx: number,
+    cy: number,
+    radius: number,
+    seed: number,
+  ): Phaser.Types.Math.Vector2Like[] {
+    const points: Phaser.Types.Math.Vector2Like[] = [];
+    const segments = 9;
+    for (let i = 0; i < segments; i += 1) {
+      const angle = (Math.PI * 2 * i) / segments;
+      const jitter = 0.74 + this.hash01(seed + i * 13.1, seed * 0.31 + i) * 0.42;
+      points.push({
+        x: cx + Math.cos(angle) * radius * jitter,
+        y: cy + Math.sin(angle) * radius * jitter * 0.82,
+      });
+    }
+    return points;
+  }
+
+  /** Brick-by-brick ruined wall with a broken top edge and mortar gaps. */
+  private drawRuinedWall(rect: ObstacleRect): void {
+    const g = this.graphics;
+    const horizontal = rect.halfW >= rect.halfH;
+    const brick = 14;
+    const length = horizontal ? rect.halfW * 2 : rect.halfH * 2;
+    const thickness = horizontal ? rect.halfH * 2 : rect.halfW * 2;
+    const rows = Math.max(1, Math.floor(thickness / brick));
+    const columns = Math.max(1, Math.floor(length / (brick * 1.6)));
+
+    g.fillStyle(0x000000, 0.4);
+    g.fillRect(
+      rect.cx - rect.halfW,
+      rect.cy - rect.halfH,
+      rect.halfW * 2,
+      rect.halfH * 2,
+    );
+
+    for (let row = 0; row < rows; row += 1) {
+      const offset = row % 2 === 0 ? 0 : brick * 0.8;
+      for (let col = 0; col < columns; col += 1) {
+        const rnd = this.hash01(rect.cx + col * 9.7 + row * 41, rect.cy - row * 23 + col);
+        // Crumble the top row so the wall reads as ruined, not a solid box.
+        if (row === 0 && rnd < 0.4) {
+          continue;
+        }
+        const bw = brick * 1.52 * (0.9 + rnd * 0.14);
+        const bh = brick * (0.82 + rnd * 0.12);
+        const along = -length / 2 + offset + col * brick * 1.6 + bw / 2;
+        const across = -thickness / 2 + row * brick + bh / 2;
+        const x = horizontal ? rect.cx + along : rect.cx + across;
+        const y = horizontal ? rect.cy + across : rect.cy + along;
+        const w = horizontal ? bw : bh;
+        const h = horizontal ? bh : bw;
+
+        g.fillStyle(rnd > 0.5 ? this.fillColor : this.edgeColor, rnd > 0.5 ? 1 : 0.72);
+        g.fillRect(x - w / 2, y - h / 2, w, h);
+        g.lineStyle(1, 0x000000, 0.28);
+        g.strokeRect(x - w / 2, y - h / 2, w, h);
+      }
+    }
+
+    g.lineStyle(1.5, this.accentColor, 0.35);
+    if (horizontal) {
+      g.lineBetween(rect.cx - rect.halfW, rect.cy - rect.halfH * 0.55, rect.cx + rect.halfW, rect.cy - rect.halfH * 0.55);
+    } else {
+      g.lineBetween(rect.cx - rect.halfW * 0.55, rect.cy - rect.halfH, rect.cx - rect.halfW * 0.55, rect.cy + rect.halfH);
+    }
+  }
+
+  /** Industrial energy barrier with corner brackets and a bright core line. */
+  private drawBarrier(rect: ObstacleRect): void {
+    const g = this.graphics;
+    const width = rect.halfW * 2;
+    const height = rect.halfH * 2;
+    const left = rect.cx - rect.halfW;
+    const top = rect.cy - rect.halfH;
+    const radius = Math.min(rect.halfW, rect.halfH) * 0.35;
+
+    g.fillStyle(this.fillColor, 1);
+    g.fillRoundedRect(left, top, width, height, radius);
+    g.lineStyle(2, this.edgeColor, 0.9);
+    g.strokeRoundedRect(left, top, width, height, radius);
+
+    g.fillStyle(this.accentColor, 0.14);
+    g.fillRoundedRect(left + 5, top + 5, width - 10, height - 10, radius);
+    g.lineStyle(2, this.accentColor, 0.8);
+    const short = Math.min(width, height) * 0.28;
+    g.lineBetween(left + 7, top + 7, left + 7 + short, top + 7);
+    g.lineBetween(left + 7, top + 7, left + 7, top + 7 + short);
+    g.lineBetween(left + width - 7, top + height - 7, left + width - 7 - short, top + height - 7);
+    g.lineBetween(left + width - 7, top + height - 7, left + width - 7, top + height - 7 - short);
+
+    if (width >= height) {
+      g.lineBetween(left + 12, rect.cy, left + width - 12, rect.cy);
+    } else {
+      g.lineBetween(rect.cx, top + 12, rect.cx, top + height - 12);
+    }
+    g.fillStyle(this.accentColor, 0.95);
+    g.fillRect(rect.cx - 5, rect.cy - 5, 10, 10);
+  }
+
+  /** Deterministic 0..1 noise used only for scenery silhouettes. */
+  private hash01(x: number, y: number): number {
+    const value = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+    return value - Math.floor(value);
   }
 }

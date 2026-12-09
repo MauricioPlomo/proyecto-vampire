@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameState, computeXpForNextLevel } from '../src/core/GameState';
+import { computeRunScore } from '../src/core/records';
 import {
   DEFAULT_OBSTACLE_THEME,
   OBSTACLE_CHUNK_SIZE,
@@ -97,6 +98,44 @@ describe('GameState', () => {
     expect(picks).toHaveLength(3);
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
   });
+
+  it('deals exactly one card of each rarity and never repeats an upgrade', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'c1', rarity: 'common' }),
+      createUpgrade({ id: 'c2', rarity: 'common' }),
+      createUpgrade({ id: 'r1', rarity: 'rare' }),
+      createUpgrade({ id: 'r2', rarity: 'rare' }),
+      createUpgrade({ id: 'l1', rarity: 'legendary' }),
+      createUpgrade({ id: 'l2', rarity: 'legendary' }),
+    ]);
+
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const picks = state.rollUpgradeChoices(3, config);
+      expect(picks).toHaveLength(3);
+      expect(picks.map((pick) => pick.rarity).sort()).toEqual([
+        'common',
+        'legendary',
+        'rare',
+      ]);
+      expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+    }
+  });
+
+  it('still fills three cards when a rarity has no eligible option', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'c1', rarity: 'common' }),
+      createUpgrade({ id: 'c2', rarity: 'common' }),
+      createUpgrade({ id: 'r1', rarity: 'rare' }),
+      createUpgrade({ id: 'r2', rarity: 'rare' }),
+    ]);
+
+    const picks = state.rollUpgradeChoices(3, config, () => 0.5);
+
+    expect(picks).toHaveLength(3);
+    expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
 });
 
 describe('viewport zoom', () => {
@@ -124,6 +163,7 @@ describe('procedural walk pose', () => {
       bobY: 0,
       scaleX: 1,
       scaleY: 1,
+      lean: 0,
     });
   });
 
@@ -134,6 +174,40 @@ describe('procedural walk pose', () => {
     expect(pose.bobY).toBeLessThan(0);
     expect(pose.scaleY).toBeGreaterThan(1);
     expect(pose.scaleX).toBeLessThan(1);
+    expect(Math.abs(pose.lean)).toBeLessThan(0.1);
+  });
+});
+
+describe('run records', () => {
+  it('scores survival, kills, level and era progress', () => {
+    const score = computeRunScore({
+      kills: 10,
+      level: 3,
+      survivedMs: 60_000,
+      eraIndex: 1,
+      victory: false,
+    });
+
+    expect(score).toBe(285);
+  });
+
+  it('pays a large bonus for completing every era', () => {
+    const base = computeRunScore({
+      kills: 40,
+      level: 12,
+      survivedMs: 900_000,
+      eraIndex: 2,
+      victory: true,
+    });
+    const defeat = computeRunScore({
+      kills: 40,
+      level: 12,
+      survivedMs: 900_000,
+      eraIndex: 2,
+      victory: false,
+    });
+
+    expect(base).toBeGreaterThan(defeat);
   });
 });
 
@@ -227,5 +301,47 @@ describe('SaveSystem', () => {
 
     expect(save.getCoins()).toBe(0);
     expect(save.getAllUpgradeLevels()).toEqual({});
+    expect(save.getRecord().runs).toBe(0);
+  });
+
+  it('keeps the best score and counts runs and victories', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'record-save');
+
+    const weak = save.submitRun({
+      kills: 3,
+      level: 2,
+      survivedMs: 20_000,
+      eraIndex: 0,
+      victory: false,
+    });
+    expect(weak.isNewRecord).toBe(true);
+
+    const strong = save.submitRun({
+      kills: 30,
+      level: 9,
+      survivedMs: 240_000,
+      eraIndex: 2,
+      victory: true,
+    });
+    expect(strong.isNewRecord).toBe(true);
+    expect(strong.record.kills).toBe(30);
+    expect(strong.record.runs).toBe(2);
+    expect(strong.record.victories).toBe(1);
+
+    const worse = save.submitRun({
+      kills: 1,
+      level: 2,
+      survivedMs: 5_000,
+      eraIndex: 0,
+      victory: false,
+    });
+    expect(worse.isNewRecord).toBe(false);
+    expect(worse.record.score).toBe(strong.record.score);
+    expect(worse.record.runs).toBe(3);
+
+    const reloaded = new SaveSystem(storage, 'record-save');
+    expect(reloaded.getRecord().runs).toBe(3);
+    expect(reloaded.getRecord().victories).toBe(1);
   });
 });

@@ -1,5 +1,6 @@
 import rawEnemies from './enemies.json';
 import rawEras from './eras.json';
+import rawFusions from './fusions.json';
 import rawConfig from './game.json';
 import rawMetaUpgrades from './metaUpgrades.json';
 import rawPickups from './pickups.json';
@@ -8,6 +9,7 @@ import rawWeapons from './weapons.json';
 import type {
   EnemyConfig,
   ErasDataConfig,
+  FusionConfig,
   GameConfig,
   MetaUpgradesDataConfig,
   PickupsDataConfig,
@@ -20,7 +22,8 @@ export const gameConfig: GameConfig = rawConfig;
 export const enemiesConfig: Record<string, EnemyConfig> =
   rawEnemies as Record<string, EnemyConfig>;
 
-export const weaponsConfig: Record<string, WeaponConfig> = rawWeapons;
+export const weaponsConfig: Record<string, WeaponConfig> =
+  rawWeapons as unknown as Record<string, WeaponConfig>;
 
 export const upgradesData: UpgradesDataConfig = rawUpgrades as UpgradesDataConfig;
 
@@ -30,6 +33,8 @@ export const metaUpgradesData: MetaUpgradesDataConfig =
   rawMetaUpgrades as MetaUpgradesDataConfig;
 
 export const pickupsData: PickupsDataConfig = rawPickups as PickupsDataConfig;
+
+export const fusionsData: FusionConfig[] = rawFusions as FusionConfig[];
 
 /**
  * Converts a CSS hex color string (e.g. "#4fd1c5") into a numeric 0xRRGGBB value.

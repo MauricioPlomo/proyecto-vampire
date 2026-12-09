@@ -181,11 +181,24 @@ export function resolveViewportZoomScale(
   return clamp(Math.min(widthScale, heightScale), minScale, maxScale);
 }
 
+/** Shortest signed angular difference in radians, used to tilt toward movement. */
+export function shortestAngleDelta(from: number, to: number): number {
+  let delta = (to - from) % WALK_TAU;
+  if (delta > Math.PI) {
+    delta -= WALK_TAU;
+  } else if (delta < -Math.PI) {
+    delta += WALK_TAU;
+  }
+  return delta;
+}
+
 export interface WalkPose {
   phase: number;
   bobY: number;
   scaleX: number;
   scaleY: number;
+  /** Subtle forward/backward lean in radians; never a full spin. */
+  lean: number;
 }
 
 const WALK_TAU = Math.PI * 2;
@@ -203,17 +216,36 @@ export function computeWalkPose(
   moving: boolean,
 ): WalkPose {
   if (!moving || movedDistance <= 0 || stridePx <= 0) {
-    return { phase, bobY: 0, scaleX: 1, scaleY: 1 };
+    return { phase, bobY: 0, scaleX: 1, scaleY: 1, lean: 0 };
   }
 
   const nextPhase = (phase + (movedDistance / stridePx) * WALK_TAU) % WALK_TAU;
   const wave = Math.abs(Math.sin(nextPhase));
+  const swing = Math.sin(nextPhase);
 
   return {
     phase: nextPhase,
-    bobY: -wave * bodySize * 0.06,
-    scaleX: 1 - wave * 0.035,
-    scaleY: 1 + wave * 0.05,
+    bobY: -wave * bodySize * 0.085,
+    scaleX: 1 - wave * 0.05,
+    scaleY: 1 + wave * 0.08,
+    lean: swing * 0.075,
+  };
+}
+
+/**
+ * Idle breathing pose advanced by wall-clock time. Keeps standing characters
+ * alive without any sprite sheet: a slow vertical swell plus a tiny bob.
+ */
+export function computeIdlePose(
+  timeMs: number,
+  bodySize: number,
+): Pick<WalkPose, 'bobY' | 'scaleX' | 'scaleY'> {
+  const t = (timeMs % 2600) / 2600;
+  const breath = Math.sin(t * WALK_TAU);
+  return {
+    bobY: -Math.max(0, breath) * bodySize * 0.012,
+    scaleX: 1 - breath * 0.012,
+    scaleY: 1 + breath * 0.016,
   };
 }
 

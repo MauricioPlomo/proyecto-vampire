@@ -62,6 +62,8 @@ export interface PickupSystemDeps {
   despawnDistanceMultiplier: number;
   initialEraId: string;
   gameState: GameState;
+  /** Optional scenery test so props never spawn embedded inside rock or walls. */
+  isSpawnBlocked?: (x: number, y: number, radius: number) => boolean;
   onGemCollected?: () => void;
   onCoinCollected?: (grantedCoins: number) => void;
   onChestOpened?: (isFinalBossChest: boolean) => void;
@@ -83,6 +85,7 @@ export class PickupSystem {
   private readonly pickupsData: PickupsDataConfig;
   private readonly despawnDistanceMultiplier: number;
   private readonly gameState: GameState;
+  private readonly isSpawnBlocked?: (x: number, y: number, radius: number) => boolean;
 
   private readonly onGemCollected?: () => void;
   private readonly onCoinCollected?: (grantedCoins: number) => void;
@@ -107,6 +110,7 @@ export class PickupSystem {
     this.despawnDistanceMultiplier = deps.despawnDistanceMultiplier;
     this.currentEraId = deps.initialEraId;
     this.gameState = deps.gameState;
+    this.isSpawnBlocked = deps.isSpawnBlocked;
     this.onGemCollected = deps.onGemCollected;
     this.onCoinCollected = deps.onCoinCollected;
     this.onChestOpened = deps.onChestOpened;
@@ -156,8 +160,9 @@ export class PickupSystem {
         break;
       }
       const edge = Math.floor(Math.random() * 4);
-      const pos = this.sampleEdgePoint(bounds, margin, edge);
       const cfg = eraProps[Math.floor(Math.random() * eraProps.length)];
+      const sampled = this.sampleEdgePoint(bounds, margin, edge);
+      const pos = this.findFreePropPoint(sampled.x, sampled.y, cfg.radius);
       prop.spawn(pos.x, pos.y, cfg);
     }
   }
@@ -178,11 +183,12 @@ export class PickupSystem {
     }
     const angle = Math.random() * Math.PI * 2;
     const cfg = eraProps[Math.floor(Math.random() * eraProps.length)];
-    prop.spawn(
+    const point = this.findFreePropPoint(
       playerX + Math.cos(angle) * distancePx,
       playerY + Math.sin(angle) * distancePx,
-      cfg,
+      cfg.radius,
     );
+    prop.spawn(point.x, point.y, cfg);
     return true;
   }
 
@@ -397,9 +403,31 @@ export class PickupSystem {
 
     const edge = this.pickPropSpawnEdge(player.vx, player.vy);
     const margin = spawnMarginPx + Math.random() * 140;
-    const pos = this.sampleEdgePoint(view, margin, edge);
     const cfg = eraProps[Math.floor(Math.random() * eraProps.length)];
+    const sampled = this.sampleEdgePoint(view, margin, edge);
+    const pos = this.findFreePropPoint(sampled.x, sampled.y, cfg.radius);
     prop.spawn(pos.x, pos.y, cfg);
+  }
+
+  /**
+   * Pushes a prop spawn out of impassable scenery. Without this, breakables
+   * could be generated inside rocks and become unreachable or visually merged.
+   */
+  private findFreePropPoint(x: number, y: number, radius: number): { x: number; y: number } {
+    if (!this.isSpawnBlocked || !this.isSpawnBlocked(x, y, radius)) {
+      return { x, y };
+    }
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 48 + attempt * 34;
+      const candidateX = x + Math.cos(angle) * distance;
+      const candidateY = y + Math.sin(angle) * distance;
+      if (!this.isSpawnBlocked(candidateX, candidateY, radius)) {
+        return { x: candidateX, y: candidateY };
+      }
+    }
+    return { x, y };
   }
 
   private updateWorldPickups(

@@ -112,6 +112,33 @@
       "eraId": "future"
     },
     {
+      "id": "unlock_orbit_stone",
+      "title": "Piedras Orbitales",
+      "description": "Dos esquirlas giran a tu alrededor y golpean sin descanso.",
+      "rarity": "rare",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "orbit_stone"
+    },
+    {
+      "id": "unlock_aura_medieval",
+      "title": "Estela de Ceniza",
+      "description": "Un anillo de brasas quema a todo enemigo que se acerque.",
+      "rarity": "rare",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "aura_medieval"
+    },
+    {
+      "id": "unlock_chain_future",
+      "title": "Tormenta de Arcos",
+      "description": "Un relámpago saltarín que rebota entre enemigos cercanos.",
+      "rarity": "legendary",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "chain_future"
+    },
+    {
       "id": "extra_projectile_legendary",
       "title": "+1 Proyectil",
       "description": "Añade +1 proyectil en abanico a cada disparo.",
@@ -142,6 +169,15 @@
       "rarity": "legendary",
       "stat": "fireRate",
       "value": 0.45
+    },
+    {
+      "id": "legendary_overflow",
+      "title": "+35% Poder de era",
+      "description": "Refuerzo legendario acumulable que potencia todo tu arsenal.",
+      "rarity": "legendary",
+      "stat": "damage",
+      "value": 0.35,
+      "repeatable": true
     },
     {
       "id": "heal_repeatable",

@@ -31,16 +31,16 @@
     "eventZoom": 0.9,
     "bossZoom": 0.84,
     "zoomLerp": 0.025,
-    "designWidth": 1280,
-    "designHeight": 720,
-    "minViewportScale": 0.85,
-    "maxViewportScale": 1.6
+    "designWidth": 1120,
+    "designHeight": 630,
+    "minViewportScale": 1.0,
+    "maxViewportScale": 2.2
   },
   "player": {
     "spawnX": 0,
     "spawnY": 0,
     "speed": 260,
-    "size": 32,
+    "size": 38,
     "maxHp": 100,
     "invulnerabilityMs": 400,
     "color": "#4fd1c5",
@@ -51,7 +51,7 @@
     "hpBar": {
       "width": 40,
       "height": 6,
-      "offsetY": 25,
+      "offsetY": 28,
       "bgColor": "#090d16",
       "borderColor": "#f8fafc",
       "highColor": "#4ade80",

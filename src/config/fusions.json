@@ -1,0 +1,23 @@
+[
+  {
+    "id": "obsidian_rail",
+    "name": "Cañón de Riel de Obsidiana",
+    "description": "La piedra primitiva forjada con energía láser atraviesa líneas enteras de enemigos.",
+    "requires": ["stone", "laser"],
+    "weaponId": "obsidian_rail"
+  },
+  {
+    "id": "plague_reaper",
+    "name": "Guadaña de Ceniza",
+    "description": "La ballesta bañada en la Estela de Ceniza siega y quema a todo lo que toca.",
+    "requires": ["crossbow", "aura_medieval"],
+    "weaponId": "plague_reaper"
+  },
+  {
+    "id": "chrono_storm",
+    "name": "Tormenta Cronoeléctrica",
+    "description": "Piedras orbitales imbuidas de arcos de plasma rebotan entre eras enteras.",
+    "requires": ["orbit_stone", "chain_future"],
+    "weaponId": "chrono_storm"
+  }
+]

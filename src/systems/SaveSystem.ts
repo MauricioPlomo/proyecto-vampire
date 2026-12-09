@@ -1,9 +1,11 @@
+import { computeRunScore, createEmptyRecord, type RunRecord, type RunResult } from '../core/records';
 import type { MetaRunBonuses, MetaUpgradeConfig } from '../core/types';
 
 export interface SaveData {
   version: number;
   coins: number;
   metaUpgrades: Record<string, number>;
+  record: RunRecord;
 }
 
 export interface StorageLike {
@@ -12,7 +14,7 @@ export interface StorageLike {
   removeItem?(key: string): void;
 }
 
-const SAVE_VERSION = 1;
+const SAVE_VERSION = 2;
 const DEFAULT_STORAGE_KEY = 'proyecto_vampire_save_v1';
 
 /**
@@ -32,6 +34,34 @@ export class SaveSystem {
 
   public getCoins(): number {
     return this.data.coins;
+  }
+
+  /** Best-run record used by the menu and game-over screens as a replay hook. */
+  public getRecord(): RunRecord {
+    return this.data.record;
+  }
+
+  /**
+   * Stores the finished run and returns whether it beat the previous best
+   * score. Every run increments `runs`, even if it was not a record.
+   */
+  public submitRun(result: RunResult): { isNewRecord: boolean; record: RunRecord } {
+    const previous = this.data.record ?? createEmptyRecord();
+    const score = computeRunScore(result);
+    const isNewRecord = score > previous.score;
+
+    this.data.record = {
+      score: Math.max(previous.score, score),
+      kills: Math.max(previous.kills, Math.max(0, Math.floor(result.kills))),
+      level: Math.max(previous.level, Math.max(1, Math.floor(result.level))),
+      survivedMs: Math.max(previous.survivedMs, Math.max(0, result.survivedMs)),
+      eraIndex: Math.max(previous.eraIndex, Math.max(0, result.eraIndex)),
+      victory: previous.victory || result.victory,
+      runs: previous.runs + 1,
+      victories: previous.victories + (result.victory ? 1 : 0),
+    };
+    this.save();
+    return { isNewRecord, record: this.data.record };
   }
 
   public addCoins(amount: number): number {
@@ -122,6 +152,12 @@ export class SaveSystem {
     this.save();
   }
 
+  /** Clears only the best-run record, keeping coins and shop upgrades. */
+  public resetRecord(): void {
+    this.data.record = createEmptyRecord();
+    this.save();
+  }
+
   /** Resets only permanent shop upgrade levels back to 0 so the shop flow can be re-tested. */
   public resetShopUpgrades(): void {
     this.data.metaUpgrades = {};
@@ -172,10 +208,29 @@ export class SaveSystem {
       }
     }
 
+    const emptyRecord = createEmptyRecord();
+    const rawRecord = raw?.record;
+    const record: RunRecord = rawRecord
+      ? {
+          score:
+            typeof rawRecord.score === 'number' && Number.isFinite(rawRecord.score)
+              ? Math.max(0, Math.floor(rawRecord.score))
+              : emptyRecord.score,
+          kills: Math.max(0, Math.floor(rawRecord.kills ?? 0)),
+          level: Math.max(1, Math.floor(rawRecord.level ?? 1)),
+          survivedMs: Math.max(0, rawRecord.survivedMs ?? 0),
+          eraIndex: Math.max(0, Math.floor(rawRecord.eraIndex ?? 0)),
+          victory: Boolean(rawRecord.victory),
+          runs: Math.max(0, Math.floor(rawRecord.runs ?? 0)),
+          victories: Math.max(0, Math.floor(rawRecord.victories ?? 0)),
+        }
+      : emptyRecord;
+
     return {
       version: SAVE_VERSION,
       coins,
       metaUpgrades: cleanUpgrades,
+      record,
     };
   }
 
@@ -184,6 +239,7 @@ export class SaveSystem {
       version: SAVE_VERSION,
       coins: 0,
       metaUpgrades: {},
+      record: createEmptyRecord(),
     };
   }
 

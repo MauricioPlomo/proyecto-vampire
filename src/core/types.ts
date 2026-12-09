@@ -194,6 +194,10 @@ export interface GameOverSummary {
   kills: number;
   level: number;
   coinsEarned: number;
+  score?: number;
+  bestScore?: number;
+  isNewRecord?: boolean;
+  fusions?: string[];
 }
 
 export type MetaUpgradeStatType =
@@ -266,6 +270,8 @@ export interface EnemyConfig {
   dashCooldownMs?: number;
 }
 
+export type WeaponKind = 'projectile' | 'orbit' | 'aura' | 'chain';
+
 export interface WeaponConfig {
   id: string;
   name: string;
@@ -280,6 +286,27 @@ export interface WeaponConfig {
   range: number;
   lifetimeMs: number;
   pierce: number;
+  kind?: WeaponKind;
+  /** Orbiting weapons: distance to the player, number of shards and angular speed (rad/s). */
+  orbitRadius?: number;
+  orbitCount?: number;
+  orbitSpeed?: number;
+  orbitHitCooldownMs?: number;
+  /** Aura weapons: damage radius and tick period. */
+  auraRadius?: number;
+  auraTickMs?: number;
+  /** Chain weapons: extra jumps and jump search radius. */
+  chainCount?: number;
+  chainRange?: number;
+}
+
+/** A permanent weapon evolution unlocked by owning both ingredients. */
+export interface FusionConfig {
+  id: string;
+  name: string;
+  description: string;
+  requires: [string, string];
+  weaponId: string;
 }
 
 export interface ActiveBossSnapshot {

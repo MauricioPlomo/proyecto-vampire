@@ -4,9 +4,30 @@ import type { WorldPickupEffect } from '../core/types';
  * Lightweight procedural retro synthesizer built on the browser's native Web Audio API.
  * Uses zero external audio files and applies per-effect rate limits for 60 FPS safety.
  */
+interface MusicScale {
+  root: number;
+  intervals: number[];
+  stepSeconds: number;
+}
+
+/** Per-era procedural loops: same synth, different mode, tempo and register. */
+const MUSIC_SCALES: Record<string, MusicScale> = {
+  stone: { root: 110, intervals: [0, 3, 5, 7, 10, 12, 15], stepSeconds: 0.3 },
+  medieval: { root: 130.81, intervals: [0, 2, 3, 5, 7, 10, 12], stepSeconds: 0.26 },
+  future: { root: 98, intervals: [0, 1, 5, 7, 8, 12, 13], stepSeconds: 0.215 },
+};
+
+const MUSIC_ARP_PATTERN = [0, 2, 4, 1, 3, 5, 4, 2, 0, 3, 6, 4, 2, 5, 3, 1];
+
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private musicRunning = false;
+  private musicEraId = 'stone';
+  private musicStep = 0;
+  private musicNextTime = 0;
   private muted = false;
 
   private lastShootTime = -1;
@@ -15,10 +36,12 @@ export class AudioSystem {
   private lastGemTime = -1;
   private lastCoinTime = -1;
   private lastPropBreakTime = -1;
+  private lastKillTime = -1;
   private gemStreak = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
   private readonly masterVolume = 0.22;
+  private readonly musicVolume = 0.11;
 
   private readonly onUserGesture = (): void => {
     this.unlock();
@@ -107,6 +130,64 @@ export class AudioSystem {
     this.lastHitTime = now;
 
     this.triggerTone(ctx, 'square', 165, 72, 0.045, 0.12, now);
+    this.triggerNoiseBurst(ctx, 2600, 1100, 0.9, 0.03, 0.05, now);
+  }
+
+  /** Satisfying kill pop with a tiny rising sparkle (the dopamine hit). */
+  public playKill(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastKillTime < 0.03) {
+      return;
+    }
+    this.lastKillTime = now;
+
+    this.triggerNoiseBurst(ctx, 2400, 650, 1.1, 0.055, 0.11, now);
+    this.triggerTone(ctx, 'triangle', 300, 150, 0.06, 0.15, now);
+    this.triggerTone(ctx, 'sine', 880, 1400, 0.07, 0.07, now + 0.02);
+  }
+
+  /** Electric crackle for chain-lightning jumps and orbital shard hits. */
+  public playChainZap(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerNoiseBurst(ctx, 3400, 900, 1.4, 0.09, 0.1, now);
+    this.triggerTone(ctx, 'sawtooth', 1240, 220, 0.1, 0.13, now);
+    this.triggerTone(ctx, 'triangle', 620, 1240, 0.08, 0.08, now + 0.01);
+  }
+
+  /** Mythic fanfare when two era weapons fuse into their evolved form. */
+  public playFusion(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerTone(ctx, 'sawtooth', 98, 196, 0.5, 0.16, now);
+    this.triggerNoiseBurst(ctx, 1200, 5200, 0.6, 0.35, 0.09, now);
+    const chord = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99];
+    for (let i = 0; i < chord.length; i += 1) {
+      const t = now + 0.05 + i * 0.055;
+      this.triggerTone(ctx, 'triangle', chord[i], chord[i] * 1.01, 0.5, 0.14, t);
+      this.triggerTone(ctx, 'sine', chord[i] * 2, chord[i] * 2, 0.36, 0.07, t + 0.015);
+    }
+  }
+
+  /** Reward jingle for beating the stored best run. */
+  public playNewRecord(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    for (let i = 0; i < notes.length; i += 1) {
+      const t = now + i * 0.07;
+      this.triggerTone(ctx, 'triangle', notes[i], notes[i] * 1.02, 0.24, 0.16, t);
+      this.triggerTone(ctx, 'sine', notes[i] * 2, notes[i] * 2, 0.18, 0.06, t + 0.02);
+    }
   }
 
   /** Deep low thud played when the player takes damage. */
@@ -319,11 +400,113 @@ export class AudioSystem {
     }
   }
 
+  /** Starts (or switches) the procedural era loop inside the current run. */
+  public startMusic(eraId: string): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    this.unlock();
+    if (!this.ctx || !this.masterGain) {
+      return;
+    }
+
+    if (!this.musicGain) {
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.musicVolume;
+      this.musicGain.connect(this.masterGain);
+    }
+
+    this.musicEraId = MUSIC_SCALES[eraId] ? eraId : 'stone';
+    if (this.musicRunning) {
+      return;
+    }
+
+    this.musicRunning = true;
+    this.musicStep = 0;
+    this.musicNextTime = this.ctx.currentTime + 0.08;
+    this.musicTimer = setInterval(this.tickMusic, 180);
+  }
+
+  /** Crossfades the loop to another era without stopping the scheduler. */
+  public setMusicEra(eraId: string): void {
+    this.musicEraId = MUSIC_SCALES[eraId] ? eraId : 'stone';
+  }
+
+  public stopMusic(): void {
+    if (this.musicTimer !== null) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+    this.musicRunning = false;
+  }
+
+  private readonly tickMusic = (): void => {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) {
+      return;
+    }
+    if (ctx.state !== 'running') {
+      this.musicNextTime = ctx.currentTime + 0.1;
+      return;
+    }
+
+    const scale = MUSIC_SCALES[this.musicEraId] ?? MUSIC_SCALES.stone;
+    // Do not try to catch up after a tab was suspended.
+    if (this.musicNextTime < ctx.currentTime - 0.4) {
+      this.musicNextTime = ctx.currentTime + 0.05;
+    }
+
+    while (this.musicNextTime < ctx.currentTime + 0.65) {
+      this.scheduleMusicStep(scale, this.musicStep, this.musicNextTime);
+      this.musicStep += 1;
+      this.musicNextTime += scale.stepSeconds;
+    }
+  };
+
+  private scheduleMusicStep(scale: MusicScale, step: number, time: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) {
+      return;
+    }
+
+    const pattern = MUSIC_ARP_PATTERN;
+    const degree = pattern[step % pattern.length];
+    const interval = scale.intervals[degree % scale.intervals.length];
+    const octave = step % 16 < 8 ? 2 : 4;
+    const freq = scale.root * 2 ** (interval / 12) * (octave / 2);
+
+    // Soft triangle arpeggio.
+    this.triggerTone(ctx, 'triangle', freq, freq * 1.005, 0.19, 0.05, time, this.musicGain);
+
+    // Sub bass every four steps.
+    if (step % 4 === 0) {
+      this.triggerTone(
+        ctx,
+        'sine',
+        scale.root / 2,
+        scale.root / 2,
+        0.55,
+        0.09,
+        time,
+        this.musicGain,
+      );
+    }
+
+    // Wide pad every eight steps: root + fifth, slowly decaying.
+    if (step % 8 === 0) {
+      const fifth = scale.root * 2 ** (7 / 12);
+      this.triggerTone(ctx, 'sine', scale.root, scale.root, 1.6, 0.035, time, this.musicGain);
+      this.triggerTone(ctx, 'sine', fifth, fifth, 1.5, 0.022, time + 0.02, this.musicGain);
+    }
+  }
+
   public destroy(): void {
+    this.stopMusic();
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.onUserGesture);
       window.removeEventListener('keydown', this.onUserGesture);
     }
+    this.musicGain = null;
     this.noiseBuffer = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
@@ -401,8 +584,10 @@ export class AudioSystem {
     durationSec: number,
     peakGain: number,
     startTime: number,
+    destination: AudioNode | null = null,
   ): void {
-    if (!this.masterGain) {
+    const target = destination ?? this.masterGain;
+    if (!target) {
       return;
     }
 
@@ -418,7 +603,7 @@ export class AudioSystem {
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(target);
 
     osc.start(startTime);
     osc.stop(startTime + durationSec + 0.015);

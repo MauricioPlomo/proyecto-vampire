@@ -45,4 +45,5 @@ export const GAME_EVENTS = {
   EVENT_WAVE_STARTED: 'event-wave-started',
   UPGRADE_SELECTED: 'upgrade-selected',
   ERA_CHANGED: 'era-changed',
+  WEAPON_FUSED: 'weapon-fused',
 } as const;

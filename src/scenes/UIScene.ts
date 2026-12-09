@@ -232,6 +232,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.bindKeyboardShortcuts();
@@ -1380,6 +1381,16 @@ export class UIScene extends Phaser.Scene {
     this.eventBannerTimerMs = 2800;
   }
 
+  private onWeaponFused(payload: { name: string; description: string }): void {
+    if (!this.eraBannerText) {
+      return;
+    }
+    this.eraBannerText.setText(`Evolución: ${payload.name}`);
+    this.eraBannerText.setColor(UI_THEME.goldBrightHex);
+    this.eraBannerText.setAlpha(1).setVisible(true);
+    this.eraBannerTimerMs = 3400;
+  }
+
   private togglePauseMenu(): void {
     if (this.isPlayerDying || this.activeModal === 'levelup' || this.activeModal === 'chest') {
       return;
@@ -1918,6 +1929,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
+    this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     if (this.modalKeys) {

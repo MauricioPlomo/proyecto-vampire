@@ -1,3 +1,5 @@
+import Phaser from 'phaser';
+import { parseHexColor } from '../config';
 import type { GameState } from '../core/GameState';
 import {
   approxOctagonalDistance,
@@ -8,19 +10,23 @@ import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
 import type { SpatialEntity, WeaponConfig } from '../core/types';
 import type { BreakableProp } from '../entities/BreakableProp';
-import type { Enemy } from '../entities/Enemy';
+import { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
 import type { Projectile } from '../entities/Projectile';
 import type { AudioSystem } from './AudioSystem';
 import type { FloatingTextSystem } from './FloatingTextSystem';
+import type { FxSystem } from './FxSystem';
 import type { ObstacleCollider } from './ObstacleSystem';
 
 const SPREAD_STEP_RAD = 0.16;
 const HIT_KNOCKBACK_IMPULSE = 175;
+const ORBIT_HIT_RADIUS = 10;
+const TAU = Math.PI * 2;
 const FLANK_COS = 0.82;
 const FLANK_SIN = 0.57;
 
 export interface CombatSystemDeps {
+  scene: Phaser.Scene;
   enemyPool: ObjectPool<Enemy>;
   projectilePool: ObjectPool<Projectile>;
   enemyProjectilePool: ObjectPool<Projectile>;
@@ -35,6 +41,7 @@ export interface CombatSystemDeps {
   onPlayerDamaged?: (damage: number) => void;
   floatingTextSystem?: FloatingTextSystem;
   audioSystem?: AudioSystem;
+  fxSystem?: FxSystem;
 }
 
 /**
@@ -57,12 +64,20 @@ export class CombatSystem {
   private readonly onPlayerDamaged?: (damage: number) => void;
   private readonly floatingTextSystem?: FloatingTextSystem;
   private readonly audioSystem?: AudioSystem;
+  private readonly fxSystem?: FxSystem;
+  private readonly scene: Phaser.Scene;
 
   private readonly nearbyBuffer: Enemy[] = [];
   private readonly nearbyPropBuffer: BreakableProp[] = [];
   private readonly weaponCooldowns = new Map<string, number>();
+  private readonly orbitSprites = new Map<string, Phaser.GameObjects.Sprite[]>();
+  private readonly orbitHitUntil = new Map<string, number>();
+  private readonly chainBuffer: Enemy[] = [];
+  private elapsedMs = 0;
+  private trailAccumulatorMs = 0;
 
   constructor(deps: CombatSystemDeps) {
+    this.scene = deps.scene;
     this.enemyPool = deps.enemyPool;
     this.projectilePool = deps.projectilePool;
     this.enemyProjectilePool = deps.enemyProjectilePool;
@@ -77,11 +92,14 @@ export class CombatSystem {
     this.onPlayerDamaged = deps.onPlayerDamaged;
     this.floatingTextSystem = deps.floatingTextSystem;
     this.audioSystem = deps.audioSystem;
+    this.fxSystem = deps.fxSystem;
   }
 
   public update(dtSeconds: number, dtMs: number, player: Player): void {
+    this.elapsedMs += dtMs;
     this.rebuildSpatialGrid();
     this.updateEnemies(dtSeconds, dtMs, player);
+    this.updateOrbitWeapons(dtMs, player);
     this.updateAutoFire(dtMs, player);
     this.updateProjectiles(dtSeconds, dtMs, player);
     this.sweepDeadEnemies();
@@ -92,6 +110,13 @@ export class CombatSystem {
     this.weaponCooldowns.clear();
     this.nearbyBuffer.length = 0;
     this.nearbyPropBuffer.length = 0;
+    this.orbitHitUntil.clear();
+    this.elapsedMs = 0;
+    for (const sprites of this.orbitSprites.values()) {
+      for (let i = 0; i < sprites.length; i += 1) {
+        sprites[i].setVisible(false).setActive(false);
+      }
+    }
     this.spatialGrid.clear();
     this.propSpatialGrid?.clear();
   }
@@ -392,6 +417,10 @@ export class CombatSystem {
     this.onPlayerDamaged?.(damage);
   }
 
+  /**
+   * Fires every equipped weapon. Projectile weapons keep the old fan-out burst,
+   * while chain and aura weapons use their own cadence and area logic.
+   */
   private updateAutoFire(dtMs: number, player: Player): void {
     if (player.isDying) {
       return;
@@ -407,11 +436,25 @@ export class CombatSystem {
         continue;
       }
 
-      const cooldownPeriod = weaponConfig.cooldownMs / fireRateMultiplier;
+      const kind = weaponConfig.kind ?? 'projectile';
+      if (kind === 'orbit') {
+        // Continuous weapon: positioned and damaging in updateOrbitWeapons().
+        continue;
+      }
+
+      const periodMs =
+        kind === 'aura' ? weaponConfig.auraTickMs ?? 520 : Math.max(80, weaponConfig.cooldownMs);
+      const cooldownPeriod = periodMs / fireRateMultiplier;
       const prevCooldown = Math.min(this.weaponCooldowns.get(weaponId) ?? 0, cooldownPeriod);
       const remaining = prevCooldown - dtMs;
       if (remaining > 0) {
         this.weaponCooldowns.set(weaponId, remaining);
+        continue;
+      }
+
+      if (kind === 'aura') {
+        this.fireAura(weaponConfig, player);
+        this.weaponCooldowns.set(weaponId, cooldownPeriod);
         continue;
       }
 
@@ -424,8 +467,13 @@ export class CombatSystem {
         continue;
       }
 
-      this.fireWeaponBurst(weaponConfig, player, target, totalProjectiles);
+      if (kind === 'chain') {
+        this.fireChain(weaponConfig, player, target);
+      } else {
+        this.fireWeaponBurst(weaponConfig, player, target, totalProjectiles);
+      }
       this.audioSystem?.playShoot(weaponId);
+      player.playShootPulse();
       this.weaponCooldowns.set(weaponId, cooldownPeriod);
     }
   }
@@ -440,6 +488,13 @@ export class CombatSystem {
     const baseAngle = Math.atan2(baseDir.y, baseDir.x);
     const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
     const bonusPierce = this.gameState.bonusPierce;
+
+    this.fxSystem?.muzzleFlash(
+      player.x,
+      player.y,
+      baseAngle,
+      parseHexColor(weaponConfig.color),
+    );
 
     for (let k = 0; k < count; k += 1) {
       const projectile = this.projectilePool.acquire();
@@ -457,15 +512,224 @@ export class CombatSystem {
     }
   }
 
+  /** Damaging ring around the player, one pulse per configured tick. */
+  private fireAura(weaponConfig: WeaponConfig, player: Player): void {
+    const radius = weaponConfig.auraRadius ?? 110;
+    const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
+    const color = parseHexColor(weaponConfig.color);
+
+    this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
+    for (let i = 0; i < this.nearbyBuffer.length; i += 1) {
+      const enemy = this.nearbyBuffer[i];
+      if (!enemy.active) {
+        continue;
+      }
+      const dir = normalizeVector(enemy.x - player.x, enemy.y - player.y);
+      this.applyEnemyDamage(enemy, damage, weaponConfig.color, dir.x, dir.y, 60);
+    }
+
+    this.fxSystem?.ring(player.x, player.y, radius, color, 320, 2.5);
+  }
+
+  /** Lightning that jumps from enemy to enemy, never hitting the same target twice. */
+  private fireChain(weaponConfig: WeaponConfig, player: Player, target: SpatialEntity): void {
+    if (!(target instanceof Enemy)) {
+      return;
+    }
+
+    const jumps = Math.max(1, weaponConfig.chainCount ?? 3);
+    const jumpRange = weaponConfig.chainRange ?? 220;
+    const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
+    const color = parseHexColor(weaponConfig.color);
+    const points: { x: number; y: number }[] = [{ x: player.x, y: player.y }];
+    const struck = new Set<number>();
+
+    let current: Enemy | null = target;
+    for (let jump = 0; jump < jumps && current; jump += 1) {
+      struck.add(current.id);
+      points.push({ x: current.x, y: current.y });
+
+      const dir = normalizeVector(current.x - player.x, current.y - player.y);
+      this.applyEnemyDamage(current, damage, weaponConfig.color, dir.x, dir.y, 70);
+
+      this.spatialGrid.queryCircle(current.x, current.y, jumpRange, this.chainBuffer);
+      let next: Enemy | null = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < this.chainBuffer.length; i += 1) {
+        const candidate = this.chainBuffer[i];
+        if (!candidate.active || struck.has(candidate.id)) {
+          continue;
+        }
+        const dx = candidate.x - current.x;
+        const dy = candidate.y - current.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDist) {
+          bestDist = distSq;
+          next = candidate;
+        }
+      }
+      current = next;
+    }
+
+    this.fxSystem?.lightning(points, color, 170);
+  }
+
+  /** Positions orbital shards and applies their contact damage with per-enemy cooldown. */
+  private updateOrbitWeapons(_dtMs: number, player: Player): void {
+    const unlocked = this.gameState.unlockedWeapons;
+    const damageScale = this.gameState.statMultipliers.damage;
+
+    for (const [weaponId, sprites] of this.orbitSprites) {
+      const config = this.weaponsRegistry[weaponId];
+      if (!config || !unlocked.includes(weaponId)) {
+        for (let i = 0; i < sprites.length; i += 1) {
+          sprites[i].setVisible(false).setActive(false);
+        }
+      }
+    }
+
+    for (let w = 0; w < unlocked.length; w += 1) {
+      const weaponId = unlocked[w];
+      const config = this.weaponsRegistry[weaponId];
+      if (!config || (config.kind ?? 'projectile') !== 'orbit') {
+        continue;
+      }
+
+      const count = Math.max(1, config.orbitCount ?? 2);
+      const sprites = this.ensureOrbitSprites(weaponId, config, count);
+      const radius = config.orbitRadius ?? 88;
+      const angleBase = (this.elapsedMs / 1000) * (config.orbitSpeed ?? 2.5);
+      const hitCooldownMs = config.orbitHitCooldownMs ?? 420;
+      const color = parseHexColor(config.color);
+
+      for (let i = 0; i < sprites.length; i += 1) {
+        const angle = angleBase + (TAU * i) / Math.max(1, sprites.length);
+        const orbX = player.x + Math.cos(angle) * radius;
+        const orbY = player.y + Math.sin(angle) * radius;
+        const sprite = sprites[i];
+        sprite
+          .setPosition(orbX, orbY)
+          .setRotation(angle * 2)
+          .setVisible(true)
+          .setActive(true);
+
+        this.spatialGrid.queryCircle(orbX, orbY, ORBIT_HIT_RADIUS + 10, this.nearbyBuffer);
+        for (let e = 0; e < this.nearbyBuffer.length; e += 1) {
+          const enemy = this.nearbyBuffer[e];
+          if (!enemy.active) {
+            continue;
+          }
+          const key = `${weaponId}:${enemy.id}`;
+          const until = this.orbitHitUntil.get(key) ?? 0;
+          if (this.elapsedMs < until) {
+            continue;
+          }
+          this.orbitHitUntil.set(key, this.elapsedMs + hitCooldownMs);
+          this.applyEnemyDamage(enemy, config.damage * damageScale, config.color, 0, 0, 90);
+        }
+
+        this.fxSystem?.trail(orbX, orbY, color, 5);
+      }
+    }
+
+    if (this.orbitHitUntil.size > 600) {
+      for (const [key, until] of this.orbitHitUntil) {
+        if (until < this.elapsedMs) {
+          this.orbitHitUntil.delete(key);
+        }
+      }
+    }
+  }
+
+  private ensureOrbitSprites(
+    weaponId: string,
+    config: WeaponConfig,
+    count: number,
+  ): Phaser.GameObjects.Sprite[] {
+    let sprites = this.orbitSprites.get(weaponId);
+    if (!sprites) {
+      sprites = [];
+      this.orbitSprites.set(weaponId, sprites);
+    }
+
+    while (sprites.length < count) {
+      const sprite = this.scene.add
+        .sprite(0, 0, config.textureKey)
+        .setDisplaySize(config.size, config.size)
+        .setDepth(9)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setTintFill(parseHexColor(config.color))
+        .setVisible(false)
+        .setActive(false);
+      sprites.push(sprite);
+    }
+
+    for (let i = 0; i < sprites.length; i += 1) {
+      const visible = i < count;
+      sprites[i]
+        .setDisplaySize(config.size, config.size)
+        .setTintFill(parseHexColor(config.color))
+        .setVisible(visible)
+        .setActive(visible);
+    }
+
+    return sprites;
+  }
+
+  /**
+   * Single damage entry point for projectiles, orbitals, auras and chains, so
+   * numbers, sparks, knockback, hit audio and death bursts always agree.
+   */
+  private applyEnemyDamage(
+    enemy: Enemy,
+    rawDamage: number,
+    colorHex: string,
+    dirX: number,
+    dirY: number,
+    knockback: number,
+  ): void {
+    if (!enemy.active || rawDamage <= 0) {
+      return;
+    }
+    const damage = Math.max(1, Math.round(rawDamage));
+    const wasActive = enemy.active;
+    enemy.takeDamage(damage);
+    enemy.applyKnockback(dirX, dirY, knockback);
+
+    this.floatingTextSystem?.spawnDamage(
+      enemy.x,
+      enemy.y - enemy.radius * 0.6,
+      damage,
+      colorHex,
+    );
+    this.fxSystem?.hitSpark(enemy.x, enemy.y, parseHexColor(colorHex), dirX, dirY);
+    this.audioSystem?.playHit();
+
+    if (wasActive && !enemy.active) {
+      const color = parseHexColor(colorHex);
+      this.fxSystem?.deathBurst(enemy.x, enemy.y, color, enemy.isBoss);
+      this.audioSystem?.playKill();
+    }
+  }
+
   private updateProjectiles(dtSeconds: number, dtMs: number, player: Player): void {
     const activeProjectiles = this.projectilePool.active;
     const enemyProjectiles = this.enemyProjectilePool.active;
+    this.trailAccumulatorMs += dtMs;
+    const emitTrail = this.trailAccumulatorMs >= 36;
+    if (emitTrail) {
+      this.trailAccumulatorMs = 0;
+    }
 
     for (let i = activeProjectiles.length - 1; i >= 0; i -= 1) {
       const projectile = activeProjectiles[i];
       if (!projectile.update(dtSeconds, dtMs)) {
         this.projectilePool.releaseAt(i);
         continue;
+      }
+
+      if (emitTrail && activeProjectiles.length <= 80) {
+        this.fxSystem?.trail(projectile.x, projectile.y, parseHexColor(projectile.color), 5);
       }
 
       if (this.obstacles?.isBlocked(projectile.x, projectile.y, projectile.radius)) {
@@ -509,15 +773,14 @@ export class CombatSystem {
         }
 
         projectile.markHitEnemy(enemy.id);
-        enemy.takeDamage(projectile.damage);
-        enemy.applyKnockback(projectile.dirX, projectile.dirY, HIT_KNOCKBACK_IMPULSE);
-        this.floatingTextSystem?.spawnDamage(
-          enemy.x,
-          enemy.y - enemy.radius * 0.6,
+        this.applyEnemyDamage(
+          enemy,
           projectile.damage,
           projectile.color,
+          projectile.dirX,
+          projectile.dirY,
+          HIT_KNOCKBACK_IMPULSE,
         );
-        this.audioSystem?.playHit();
 
         projectile.pierceLeft -= 1;
 
@@ -553,6 +816,13 @@ export class CombatSystem {
           projectile.damage,
           '#d6c7b2',
         );
+        this.fxSystem?.hitSpark(
+          prop.x,
+          prop.y,
+          0xd6c7b2,
+          projectile.dirX,
+          projectile.dirY,
+        );
         this.audioSystem?.playHit();
 
         projectile.pierceLeft -= 1;
@@ -587,6 +857,7 @@ export class CombatSystem {
           player.radius,
         )
       ) {
+        this.fxSystem?.hitSpark(player.x, player.y, parseHexColor(enemyProj.color), 0, 0);
         if (player.tryTriggerContactHit()) {
           this.applyPlayerDamage(player, enemyProj.damage);
         }

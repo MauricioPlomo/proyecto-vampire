@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
-import { computeWalkPose } from '../core/math';
+import { computeIdlePose, computeWalkPose } from '../core/math';
 import type { EnemyArchetype, EnemyConfig, SpatialEntity } from '../core/types';
 
 let nextEnemyId = 1;
 const MAX_KNOCKBACK_SPEED = 280;
 const KNOCKBACK_DECAY_RATE = 14;
+/** Visual-only size boost so 1920x1080 monitors still read enemies clearly. */
+const ENEMY_VISUAL_SCALE = 1.18;
+const HIT_SQUASH_MS = 110;
 
 export type ChaseMode = 'direct' | 'intercept' | 'flank_left' | 'flank_right';
 export type EnemyAiPhase = 'chase' | 'telegraph' | 'dashing' | 'cooldown';
@@ -45,7 +48,15 @@ export class Enemy implements SpatialEntity {
   public dashDirY = 0;
 
   private readonly sprite: Phaser.GameObjects.Sprite;
+  private readonly rim: Phaser.GameObjects.Sprite;
+  private readonly outline: Phaser.GameObjects.Sprite;
+  private readonly shadow: Phaser.GameObjects.Ellipse;
   private baseSize = 26;
+  private rimAlpha = 0.42;
+  private rimTint = 0xf2ece1;
+  private hitSquashMs = 0;
+  private idleMs = 0;
+  private spawnPopMs = 0;
   private baseTint = 0xffffff;
   private usesCustomSprite = false;
   private hitFlashTint = 0xffffff;
@@ -69,6 +80,26 @@ export class Enemy implements SpatialEntity {
 
     this.sprite = scene.add.sprite(0, 0, defaultConfig.textureKey);
     this.sprite.setActive(false).setVisible(false).setDepth(5);
+
+    // Light silhouette underneath + soft ground shadow: enemies pop off the
+    // busy era floors even when their own palette matches the ground.
+    this.outline = scene.add
+      .sprite(0, 0, defaultConfig.textureKey)
+      .setTintFill(0x070a12)
+      .setAlpha(0.62)
+      .setActive(false)
+      .setVisible(false)
+      .setDepth(4.4);
+    this.rim = scene.add
+      .sprite(0, 0, defaultConfig.textureKey)
+      .setActive(false)
+      .setVisible(false)
+      .setDepth(4.6);
+    this.shadow = scene.add
+      .ellipse(0, 0, 18, 6, 0x000000, 0.34)
+      .setActive(false)
+      .setVisible(false)
+      .setDepth(4);
   }
 
   /** Activates and initializes the enemy with scaling and chase behavior. */
@@ -91,7 +122,7 @@ export class Enemy implements SpatialEntity {
     this.configRef = config;
 
     this.radius = config.radius;
-    this.baseSize = config.size;
+    this.baseSize = config.size * ENEMY_VISUAL_SCALE;
     this.speed = config.speed * speedScale;
     const scaledHp = Math.max(1, Math.round(config.maxHp * hpScale));
     this.hp = scaledHp;
@@ -130,10 +161,15 @@ export class Enemy implements SpatialEntity {
     this.prevX = x;
     this.prevY = y;
     this.walkPhase = 0;
+    this.idleMs = Math.random() * 2600;
+    this.hitSquashMs = 0;
+    this.spawnPopMs = 190;
     this.facing = 1;
     this.telegraphScale = 1;
     this.lastDisplayWidth = -1;
     this.lastDisplayHeight = -1;
+    this.rimTint = this.isBoss ? 0xf0c56a : 0xf2ece1;
+    this.rimAlpha = this.isBoss ? 0.5 : 0.4;
 
     this.sprite
       .setTexture(visual.textureKey)
@@ -141,6 +177,28 @@ export class Enemy implements SpatialEntity {
       .setPosition(x, y)
       .setRotation(0)
       .setFlipX(false);
+    this.outline
+      .setTexture(visual.textureKey)
+      .setTintFill(0x070a12)
+      .setAlpha(0.62)
+      .setDepth(this.isBoss ? 6.5 : 4.4)
+      .setPosition(x, y)
+      .setActive(true)
+      .setVisible(true);
+    this.rim
+      .setTexture(visual.textureKey)
+      .setTintFill(this.rimTint)
+      .setAlpha(this.rimAlpha)
+      .setDepth(this.isBoss ? 6.6 : 4.6)
+      .setPosition(x, y)
+      .setActive(true)
+      .setVisible(true);
+    this.shadow
+      .setDepth(4)
+      .setPosition(x, y + this.baseSize * 0.42)
+      .setDisplaySize(this.baseSize * 0.78, this.baseSize * 0.26)
+      .setActive(true)
+      .setVisible(true);
     this.applyDisplaySize();
     this.applyBaseTint();
     this.sprite.setActive(true).setVisible(true);
@@ -240,27 +298,72 @@ export class Enemy implements SpatialEntity {
 
     this.prevX = this.x;
     this.prevY = this.y;
+    this.idleMs += dtMs;
+    this.hitSquashMs = Math.max(0, this.hitSquashMs - dtMs);
+    this.spawnPopMs = Math.max(0, this.spawnPopMs - dtMs);
 
     // Ignore teleports (boss recycling, spawn relocation) so the stride never jumps,
     // while still animating charge dashes (up to ~3.5x base speed).
     const maxStep = Math.max((this.speed * 4 * Math.max(dtMs, 1)) / 1000, this.baseSize);
     const walking = moved > 0.01 && moved <= maxStep;
-    const pose = computeWalkPose(
-      this.walkPhase,
-      moved,
-      this.baseSize * 0.8,
-      this.baseSize,
-      walking,
-    );
-    this.walkPhase = pose.phase;
+
+    let bobY = 0;
+    let scaleX = 1;
+    let scaleY = 1;
+    let lean = 0;
+
+    if (walking) {
+      const pose = computeWalkPose(
+        this.walkPhase,
+        moved,
+        this.baseSize * 0.8,
+        this.baseSize,
+        true,
+      );
+      this.walkPhase = pose.phase;
+      bobY = pose.bobY;
+      scaleX = pose.scaleX;
+      scaleY = pose.scaleY;
+      lean = pose.lean * this.facing;
+    } else {
+      const idle = computeIdlePose(this.idleMs, this.baseSize);
+      bobY = idle.bobY;
+      scaleX = idle.scaleX;
+      scaleY = idle.scaleY;
+    }
 
     if (walking && Math.abs(dx) > 0.01) {
       this.facing = dx < 0 ? -1 : 1;
     }
 
-    this.sprite.setPosition(this.x, this.y + pose.bobY);
+    if (this.hitSquashMs > 0) {
+      const squash = this.hitSquashMs / HIT_SQUASH_MS;
+      scaleX *= 1 + squash * 0.18;
+      scaleY *= 1 - squash * 0.16;
+    }
+
+    if (this.spawnPopMs > 0) {
+      const eased = 1 - this.spawnPopMs / 190;
+      const pop = 0.5 + 0.5 * (1 - (1 - eased) * (1 - eased));
+      scaleX *= pop;
+      scaleY *= pop;
+    }
+
+    const spriteY = this.y + bobY;
+    this.sprite.setPosition(this.x, spriteY);
     this.sprite.setFlipX(this.facing < 0);
-    this.applyDisplaySize(pose.scaleX, pose.scaleY);
+    this.sprite.setRotation(lean);
+    this.applyDisplaySize(scaleX, scaleY);
+
+    this.outline
+      .setPosition(this.x, spriteY)
+      .setFlipX(this.facing < 0)
+      .setRotation(lean);
+    this.rim
+      .setPosition(this.x, spriteY)
+      .setFlipX(this.facing < 0)
+      .setRotation(lean);
+    this.shadow.setPosition(this.x, this.y + this.baseSize * 0.42);
   }
 
   /** Applies damage and triggers a brief hit flash; returns true if killed. */
@@ -276,6 +379,7 @@ export class Enemy implements SpatialEntity {
       return true;
     }
 
+    this.hitSquashMs = HIT_SQUASH_MS;
     if (!this.telegraphing) {
       this.hitFlashRemainingMs = this.hitFlashDurationMs;
       this.sprite.setTintFill(this.hitFlashTint);
@@ -313,6 +417,8 @@ export class Enemy implements SpatialEntity {
     this.lastDisplayWidth = -1;
     this.lastDisplayHeight = -1;
     this.hitFlashRemainingMs = 0;
+    this.hitSquashMs = 0;
+    this.spawnPopMs = 0;
     this.knockbackVx = 0;
     this.knockbackVy = 0;
     this.aiPhase = 'chase';
@@ -325,10 +431,16 @@ export class Enemy implements SpatialEntity {
     this.configRef = undefined;
     this.sprite.clearTint();
     this.sprite.setActive(false).setVisible(false);
+    this.outline.setActive(false).setVisible(false);
+    this.rim.setActive(false).setVisible(false);
+    this.shadow.setActive(false).setVisible(false);
   }
 
   public destroy(): void {
     this.sprite.destroy();
+    this.outline.destroy();
+    this.rim.destroy();
+    this.shadow.destroy();
   }
 
   /** Applies base size, telegraph emphasis and per-frame stride deformation. */
@@ -341,6 +453,10 @@ export class Enemy implements SpatialEntity {
     this.lastDisplayWidth = width;
     this.lastDisplayHeight = height;
     this.sprite.setDisplaySize(width, height);
+    // Two silhouette layers (dark contour + light inner rim) keep enemies
+    // readable over dark floors and over bright floor tiles alike.
+    this.rim.setDisplaySize(width * 1.1 + 2, height * 1.1 + 2);
+    this.outline.setDisplaySize(width * 1.22 + 4, height * 1.22 + 4);
   }
 
   private applyBaseTint(): void {

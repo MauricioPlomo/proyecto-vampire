@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import {
   enemiesConfig,
   erasData,
+  fusionsData,
   gameConfig,
   metaUpgradesData,
   pickupsData,
@@ -25,6 +26,7 @@ import { AudioSystem } from '../systems/AudioSystem';
 import { CombatSystem } from '../systems/CombatSystem';
 import { EraSystem } from '../systems/EraSystem';
 import { FloatingTextSystem } from '../systems/FloatingTextSystem';
+import { FxSystem } from '../systems/FxSystem';
 import { InfiniteGridSystem } from '../systems/InfiniteGridSystem';
 import { InputSystem } from '../systems/InputSystem';
 import { ObstacleSystem } from '../systems/ObstacleSystem';
@@ -75,7 +77,9 @@ export class GameScene extends Phaser.Scene {
   private pickupSystem?: PickupSystem;
   private eraSystem?: EraSystem;
   private floatingTextSystem?: FloatingTextSystem;
+  private fxSystem?: FxSystem;
   private audioSystem?: AudioSystem;
+  private fusedWeaponNames: string[] = [];
   private saveSystem?: SaveSystem;
   private gameState?: GameState;
   private runEnded = false;
@@ -129,6 +133,8 @@ export class GameScene extends Phaser.Scene {
     this.pickupSystem = undefined;
     this.eraSystem = undefined;
     this.floatingTextSystem = undefined;
+    this.fxSystem = undefined;
+    this.fusedWeaponNames = [];
     this.runEnded = false;
     this.isDying = false;
     this.deathElapsedMs = 0;
@@ -193,6 +199,7 @@ export class GameScene extends Phaser.Scene {
       this,
       gameConfig.pools.floatingTexts,
     );
+    this.fxSystem = new FxSystem(this, 200);
 
     this.enemyPool = new ObjectPool<Enemy>({
       initialCapacity: gameConfig.pools.enemies,
@@ -284,6 +291,7 @@ export class GameScene extends Phaser.Scene {
       despawnDistanceMultiplier: gameConfig.waves.despawnDistanceMultiplier,
       initialEraId: firstEra.id,
       gameState: this.gameState,
+      isSpawnBlocked: (x, y, radius) => this.obstacleSystem?.isBlocked(x, y, radius) ?? false,
       onGemCollected: () => this.audioSystem?.playGemPickup(),
       onCoinCollected: (grantedCoins) => {
         this.saveSystem?.addCoins(grantedCoins);
@@ -320,6 +328,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.combatSystem = new CombatSystem({
+      scene: this,
       enemyPool: this.enemyPool,
       projectilePool: this.projectilePool,
       enemyProjectilePool: this.enemyProjectilePool,
@@ -348,6 +357,7 @@ export class GameScene extends Phaser.Scene {
       },
       floatingTextSystem: this.floatingTextSystem,
       audioSystem: this.audioSystem,
+      fxSystem: this.fxSystem,
     });
 
     const initialFastMode = gameConfig.eras.debugFastEras || erasData.debugFastEras;
@@ -375,6 +385,8 @@ export class GameScene extends Phaser.Scene {
       gameConfig.camera.followLerp,
       gameConfig.camera.followLerp,
     );
+
+    this.audioSystem?.startMusic(firstEra.id);
 
     this.gridSystem.update(camera);
     this.registry.set(REGISTRY_KEYS.PLAYER_POSITION, this.playerPositionState);
@@ -435,6 +447,7 @@ export class GameScene extends Phaser.Scene {
     const dtSeconds = dtMs / 1000;
     const smoothLerp = frameRateIndependentLerp(gameConfig.camera.followLerp, dtSeconds);
     this.cameras.main.setLerp(smoothLerp, smoothLerp);
+    this.fxSystem?.update(dtSeconds);
 
     if (this.isDying) {
       this.stepDeathSequence(dtMs);
@@ -555,6 +568,7 @@ export class GameScene extends Phaser.Scene {
     const slowDtSec = slowDtMs / 1000;
     this.combatSystem.update(slowDtSec, slowDtMs, this.player);
     this.floatingTextSystem.update(slowDtSec, slowDtMs);
+    this.fxSystem?.update(slowDtSec);
     this.gridSystem.update(this.cameras.main);
 
     if (this.deathElapsedMs >= GameScene.DEATH_SEQUENCE_DURATION_MS && !this.deathFadeStarted) {
@@ -668,6 +682,21 @@ export class GameScene extends Phaser.Scene {
     }
     this.runEnded = true;
     this.inputSystem?.resetInputs();
+    this.audioSystem?.stopMusic();
+    if (this.fxSystem) {
+      this.fxSystem.update(0);
+    }
+
+    const recordResult = this.saveSystem?.submitRun({
+      kills: this.gameState.kills,
+      level: this.gameState.level,
+      survivedMs: this.eraSystem.statusSnapshot.elapsedMs,
+      eraIndex: this.gameState.currentEraIndex,
+      victory,
+    });
+    if (recordResult?.isNewRecord) {
+      this.audioSystem?.playNewRecord();
+    }
 
     const summary: GameOverSummary = {
       victory,
@@ -678,6 +707,10 @@ export class GameScene extends Phaser.Scene {
       kills: this.gameState.kills,
       level: this.gameState.level,
       coinsEarned: this.gameState.coinsEarned,
+      score: recordResult?.record.score,
+      bestScore: recordResult?.record.score,
+      isNewRecord: recordResult?.isNewRecord ?? false,
+      fusions: [...this.fusedWeaponNames],
     };
 
     if (this.scene.isActive(SCENE_KEYS.UI)) {
@@ -794,6 +827,7 @@ export class GameScene extends Phaser.Scene {
 
   private onEraChangedFeedback(era?: EraConfig): void {
     if (era) {
+      this.audioSystem?.setMusicEra(era.id);
       this.pickupSystem?.setCurrentEra(era.id);
       if (this.obstacleSystem) {
         this.obstacleSystem.setEra(era);
@@ -808,6 +842,51 @@ export class GameScene extends Phaser.Scene {
     }
     this.cameras.main.shake(300, 0.0065);
     this.audioSystem?.playEraChange();
+    this.checkWeaponFusions();
+  }
+
+  /**
+   * Anachronistic weapon fusions: owning both era ingredients permanently
+   * unlocks an evolved weapon. This is the main "build hunt" that invites
+   * another run, because each fusion needs a deliberate two-weapon plan.
+   */
+  private checkWeaponFusions(): void {
+    if (!this.gameState || this.runEnded) {
+      return;
+    }
+    for (let i = 0; i < fusionsData.length; i += 1) {
+      const fusion = fusionsData[i];
+      if (this.gameState.unlockedWeapons.includes(fusion.weaponId)) {
+        continue;
+      }
+      const [first, second] = fusion.requires;
+      if (
+        !this.gameState.unlockedWeapons.includes(first) ||
+        !this.gameState.unlockedWeapons.includes(second)
+      ) {
+        continue;
+      }
+
+      this.gameState.unlockWeapon(fusion.weaponId);
+      this.fusedWeaponNames.push(fusion.name);
+      this.audioSystem?.playFusion();
+      this.cameras.main.shake(260, 0.006);
+      if (this.player) {
+        this.fxSystem?.ring(this.player.x, this.player.y, 240, 0xdba646, 620, 4);
+        this.fxSystem?.burst(this.player.x, this.player.y, 28, 0xefc368, {
+          speedMin: 120,
+          speedMax: 380,
+          sizeMin: 5,
+          sizeMax: 12,
+          lifeMs: 720,
+          drag: 2.1,
+        });
+      }
+      this.game.events.emit(GAME_EVENTS.WEAPON_FUSED, {
+        name: fusion.name,
+        description: fusion.description,
+      });
+    }
   }
 
   private onBossSpawnedFeedback(): void {
@@ -820,6 +899,7 @@ export class GameScene extends Phaser.Scene {
       this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
     }
     this.cameras.main.shake(180, 0.004);
+    this.checkWeaponFusions();
   }
 
   private onFinalChestCompleted(): void {
@@ -857,9 +937,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.deathShards = [];
 
+    this.audioSystem?.stopMusic();
     this.combatSystem?.reset();
     this.waveSystem?.reset();
     this.floatingTextSystem?.destroy();
+    this.fxSystem?.destroy();
     this.enemyPool?.destroy();
     this.projectilePool?.destroy();
     this.enemyProjectilePool?.destroy();
@@ -879,6 +961,7 @@ export class GameScene extends Phaser.Scene {
     this.pickupSystem = undefined;
     this.eraSystem = undefined;
     this.floatingTextSystem = undefined;
+    this.fxSystem = undefined;
     this.spatialGrid = undefined;
     this.propSpatialGrid = undefined;
     this.enemyPool = undefined;

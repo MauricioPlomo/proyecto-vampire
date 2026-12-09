@@ -99,9 +99,12 @@ export class GameOverScene extends Phaser.Scene {
     const accentNum = this.summary.victory ? UI_THEME.gold : UI_THEME.negative;
     const titleHex = this.summary.victory ? UI_THEME.goldBrightHex : UI_THEME.negativeHex;
     const titleLabel = this.summary.victory ? 'Victoria' : 'Derrota';
-    const subtitleLabel = this.summary.victory
-      ? 'Has superado todas las eras'
-      : 'Tu expedición ha terminado';
+    const subtitleLabel = this.summary.isNewRecord
+      ? '¡Nuevo récord personal!'
+      : this.summary.victory
+        ? 'Has superado todas las eras'
+        : 'Tu expedición ha terminado';
+    const subtitleColor = this.summary.isNewRecord ? UI_THEME.goldBrightHex : UI_THEME.textSecondary;
 
     const saveSystem = this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
     const totalCoins = saveSystem?.getCoins() ?? this.summary.coinsEarned;
@@ -136,7 +139,8 @@ export class GameOverScene extends Phaser.Scene {
       .text(cx, subtitleY, subtitleLabel, {
         fontFamily: UI_FONTS.BODY,
         fontSize: '13px',
-        color: UI_THEME.textSecondary,
+        fontStyle: this.summary.isNewRecord ? '600' : '400',
+        color: subtitleColor,
         resolution: dpr,
       })
       .setOrigin(0.5);
@@ -157,10 +161,25 @@ export class GameOverScene extends Phaser.Scene {
         value: `+${this.summary.coinsEarned} (Total: ${totalCoins})`,
         valueColor: UI_THEME.goldBrightHex,
       },
+      {
+        label: 'Evoluciones desbloqueadas',
+        value: `${this.summary.fusions?.length ?? 0}`,
+        valueColor: (this.summary.fusions?.length ?? 0) > 0 ? UI_THEME.goldBrightHex : undefined,
+      },
+      {
+        label: 'Puntuación',
+        value: `${this.summary.score ?? 0} pts${this.summary.isNewRecord ? ' · RÉCORD' : ''}`,
+        valueColor: this.summary.isNewRecord ? UI_THEME.goldBrightHex : UI_THEME.textPrimary,
+      },
+      {
+        label: 'Mejor marca',
+        value: `${this.summary.bestScore ?? 0} pts`,
+        valueColor: UI_THEME.textSecondary,
+      },
     ];
 
     const rowGroups: Phaser.GameObjects.Container[] = [];
-    const rowSpacing = compact ? 32 : 36;
+    const rowSpacing = compact ? 27 : 31;
     const rowH = compact ? 26 : 30;
     const startY = cy - panelH / 2 + (compact ? 98 : 126);
 

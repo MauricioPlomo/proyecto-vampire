@@ -2,6 +2,30 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 20:44 — Legibilidad, armas de era, fusiones y música procedural
+### Añadido
+- `FxSystem`: pool fijo de 200 partículas aditivas, anillos expansivos y rayos para impactos, muertes, estelas, fogonazos, auras y fusiones.
+- Armas no proyectil en `weapons.json` y `CombatSystem`: `orbit_stone` (esquirlas orbitales con daño por contacto), `aura_medieval` (anillo de daño por tick) y `chain_future` (relámpago que salta entre enemigos), más sus cartas de desbloqueo.
+- Fusiones anacrónicas en `fusions.json` + `GameScene`: `stone+laser → Cañón de Riel de Obsidiana`, `crossbow+aura_medieval → Guadaña de Ceniza`, `orbit_stone+chain_future → Tormenta Cronoeléctrica`; se comprueban al cambiar de era y al elegir mejora, con fanfarria, anillo y banner.
+- Récords persistentes en `SaveSystem` v2 (`core/records.ts`): puntuación por tiempo/bajas/nivel/era con bonus por victoria, contador de partidas y victorias; insignia de récord en el menú y resumen con «¡Nuevo récord personal!».
+- Música procedural por era en `AudioSystem` (arpegio, bajo y pad con scheduler de lookahead) y SFX nuevos `playKill`, `playChainZap`, `playFusion` y `playNewRecord`.
+- Tests de reparto de rarezas, relleno sin duplicados, puntuación y récord persistente (`npm test` pasa a 19).
+
+### Modificado
+- `game.json`: mundo de diseño `1120×630` (zoom 1.71× en 1080p), límites `1.0–2.2`, jugador de `38 px`; `Enemy` aplica `1.18×` visual sobre el tamaño de configuración.
+- `Player` y `Enemy`: animación procedural completa (idle con respiración, caminar con lean, squash al golpear, pop de aparición) y dos capas de silueta (contorno oscuro + borde claro) más sombra para despegar del suelo.
+- `ObstacleSystem`: rocas dibujadas como formaciones de polígonos irregulares con facetas, grietas y guijarros; ruinas con ladrillos y borde roto; barreras con esquinas y núcleo.
+- `PickupSystem`: valida los puntos de aparición contra la escenografía y empuja los rompibles fuera de rocas y muros (inicial, periódico y debug).
+- `GameState.rollUpgradeChoices`: reparte una carta de cada rareza, baraja el orden y garantiza 3 cartas sin ids repetidos; las repetibles también cuentan para su rareza.
+- `GameScene`: integra FX, valida props, arranca/cambia/para la música y envía el resumen con puntuación, récord y fusiones.
+- `UIScene` y `MenuScene`: banner de evolución, récord visible y música ambiental.
+
+### Corregido
+- Enemigos y jugador se perdían contra el suelo: ahora hay contorno de alto contraste, sombra y un zoom mayor.
+- Los rompibles aparecían dentro de las rocas y quedaban inaccesibles.
+- Las tres cartas de subida de nivel podían repetir rareza o quedarse sin legendaria.
+- `vitest` recogía tests de ejemplo de `.agents/skills`; `vitest.config.ts` limita la ejecución a `tests/`.
+
 ## 2026-12-09 14:42 — Escala de cámara por viewport y caminar procedural
 ### Añadido
 - `resolveViewportZoomScale` y `computeWalkPose` en `src/core/math.ts`: zoom de cámara derivado del viewport (mundo visible de `1280×720` con límites `0.85–1.6`) y pose de paso procedural (bob, squash y fase por distancia recorrida).
