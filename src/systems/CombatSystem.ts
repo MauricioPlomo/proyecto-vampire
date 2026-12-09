@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { parseHexColor } from '../config';
 import type { GameState } from '../core/GameState';
+import { ULTIMATE_CHARGE_PER_BOSS, ULTIMATE_CHARGE_PER_KILL } from '../core/GameState';
 import {
   approxOctagonalDistance,
   circlesOverlap,
@@ -104,6 +105,58 @@ export class CombatSystem {
     this.updateProjectiles(dtSeconds, dtMs, player);
     this.sweepDeadEnemies();
     this.sweepBrokenProps();
+  }
+
+  /**
+   * Cataclismo Cronológico: consumes the full Ulti meter and tears through every
+   * enemy on screen, with a heavy percentage hit on bosses and radial knockback.
+   */
+  public triggerUltimate(player: Player): boolean {
+    if (!this.gameState.consumeUltimate()) {
+      return false;
+    }
+
+    const camera = this.scene.cameras.main;
+    const radius = Math.max(camera.worldView.width, camera.worldView.height) * 0.62;
+    const flatDamage = 620 * this.gameState.statMultipliers.damage;
+    const color = 0x8ff5ea;
+
+    this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
+    for (let i = 0; i < this.nearbyBuffer.length; i += 1) {
+      const enemy = this.nearbyBuffer[i];
+      if (!enemy.active) {
+        continue;
+      }
+      const dir = normalizeVector(enemy.x - player.x, enemy.y - player.y);
+      const damage = enemy.isBoss ? Math.max(flatDamage, enemy.maxHp * 0.35) : flatDamage;
+      this.applyEnemyDamage(enemy, damage, '#8ff5ea', dir.x, dir.y, 1150);
+    }
+
+    this.fxSystem?.ultimateShockwave(player.x, player.y, radius, color);
+    this.audioSystem?.playUltimate();
+    camera.shake(420, 0.012);
+    camera.flash(200, 220, 245, 255);
+    return true;
+  }
+
+  /** Radial shove used by the era-evolution shockwave; no damage attached. */
+  public repelEnemiesAround(x: number, y: number, radius: number, force: number): void {
+    this.spatialGrid.queryCircle(x, y, radius, this.nearbyBuffer);
+    for (let i = 0; i < this.nearbyBuffer.length; i += 1) {
+      const enemy = this.nearbyBuffer[i];
+      if (!enemy.active) {
+        continue;
+      }
+      const dx = enemy.x - x;
+      const dy = enemy.y - y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-3) {
+        const angle = Math.random() * TAU;
+        enemy.applyKnockback(Math.cos(angle), Math.sin(angle), force);
+        continue;
+      }
+      enemy.applyKnockback(dx / len, dy / len, force);
+    }
   }
 
   public reset(): void {
@@ -875,6 +928,9 @@ export class CombatSystem {
       const enemy = activeEnemies[i];
       if (!enemy.active) {
         this.gameState.addKill();
+        this.gameState.addUltimateCharge(
+          enemy.isBoss ? ULTIMATE_CHARGE_PER_BOSS : ULTIMATE_CHARGE_PER_KILL,
+        );
         this.onEnemyKilled(enemy);
         this.enemyPool.releaseAt(i);
       }

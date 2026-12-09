@@ -53,6 +53,8 @@ export class FxSystem {
   private ringCursor = 0;
   private readonly bolts: Phaser.GameObjects.Graphics[] = [];
   private boltCursor = 0;
+  private readonly pillars: Phaser.GameObjects.Rectangle[] = [];
+  private pillarCursor = 0;
 
   constructor(scene: Phaser.Scene, capacity = 200) {
     this.scene = scene;
@@ -100,6 +102,17 @@ export class FxSystem {
         .setBlendMode(Phaser.BlendModes.ADD)
         .setVisible(false);
       this.bolts.push(bolt);
+    }
+
+    for (let i = 0; i < 8; i += 1) {
+      const pillar = scene.add
+        .rectangle(0, 0, 4, 40, 0xffffff, 0.9)
+        .setOrigin(0.5, 1)
+        .setDepth(9.7)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setActive(false)
+        .setVisible(false);
+      this.pillars.push(pillar);
     }
   }
 
@@ -260,6 +273,114 @@ export class FxSystem {
     });
   }
 
+  /** Rising additive energy column for the era-evolution charge. */
+  public energyPillar(
+    x: number,
+    y: number,
+    color: number,
+    height = 54,
+    durationMs = 420,
+  ): void {
+    const pillar = this.pillars[this.pillarCursor % this.pillars.length];
+    this.pillarCursor += 1;
+    this.scene.tweens.killTweensOf(pillar);
+    pillar
+      .setPosition(x, y)
+      .setFillStyle(color, 0.9)
+      .setDisplaySize(3 + Math.random() * 3, 8)
+      .setAlpha(1)
+      .setActive(true)
+      .setVisible(true);
+
+    this.scene.tweens.add({
+      targets: pillar,
+      displayHeight: height,
+      displayWidth: 2,
+      alpha: 0,
+      duration: durationMs,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        pillar.setActive(false).setVisible(false);
+      },
+    });
+  }
+
+  /**
+   * One tick of the transformation charge: rising sparks, a ground ring, a
+   * light pillar and the occasional golden arc, all from pooled objects.
+   */
+  public evolutionCharge(x: number, y: number, intensity: number, color: number): void {
+    const spread = 34 + intensity * 46;
+    this.burst(
+      x + (Math.random() - 0.5) * 64,
+      y + 18,
+      2,
+      color,
+      {
+        speedMin: 20,
+        speedMax: 70,
+        sizeMin: 2,
+        sizeMax: 5,
+        lifeMs: 420,
+        drag: 0.5,
+        gravity: -520,
+        angle: -Math.PI / 2,
+        spread: 0.7,
+      },
+    );
+    this.ring(x, y, 44 + intensity * 78, color, 430, 2);
+    this.energyPillar(x + (Math.random() - 0.5) * 78, y + 26, color, 48 + intensity * 46, 380);
+
+    if (Math.random() < 0.55) {
+      const points: { x: number; y: number }[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = spread * (0.6 + Math.random() * 0.7);
+        points.push({ x: x + Math.cos(angle) * radius, y: y + Math.sin(angle) * radius });
+      }
+      this.lightning(points, color, 190);
+    }
+  }
+
+  /** Full-screen Cataclismo Cronológico blast: layered rings, rays and debris. */
+  public ultimateShockwave(x: number, y: number, radius: number, color: number): void {
+    this.ring(x, y, radius, color, 640, 5);
+    this.ring(x, y, radius * 0.62, 0xffffff, 420, 2.5);
+    this.ring(x, y, radius * 0.34, color, 300, 2);
+
+    this.burst(x, y, 46, color, {
+      speedMin: 180,
+      speedMax: 620,
+      sizeMin: 5,
+      sizeMax: 14,
+      lifeMs: 820,
+      drag: 1.8,
+    });
+    this.burst(x, y, 18, 0xffffff, {
+      speedMin: 120,
+      speedMax: 380,
+      sizeMin: 3,
+      sizeMax: 8,
+      lifeMs: 520,
+      drag: 2.4,
+    });
+
+    // Radial rays sell the "time split open" read around the player.
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (Math.PI * 2 * i) / 6 + Math.random() * 0.35;
+      const inner = radius * 0.12;
+      const outer = radius * (0.72 + Math.random() * 0.26);
+      this.lightning(
+        [
+          { x: x + Math.cos(angle) * inner, y: y + Math.sin(angle) * inner },
+          { x: x + Math.cos(angle) * outer, y: y + Math.sin(angle) * outer },
+        ],
+        color,
+        340,
+      );
+    }
+  }
+
   /**
    * Jagged lightning used by chain weapons: every jump is subdivided into a
    * random zigzag and drawn additively with a colored halo plus a bright white
@@ -335,6 +456,10 @@ export class FxSystem {
       this.bolts[i].destroy();
     }
     this.bolts.length = 0;
+    for (let i = 0; i < this.pillars.length; i += 1) {
+      this.pillars[i].destroy();
+    }
+    this.pillars.length = 0;
   }
 
   private acquire(): Particle | null {

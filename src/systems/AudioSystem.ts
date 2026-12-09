@@ -213,6 +213,52 @@ export class AudioSystem {
     }
   }
 
+  /** Devastating Cataclismo Cronológico: sub drop, metallic blast and chord. */
+  public playUltimate(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerNoiseBurst(ctx, 5200, 120, 1.1, 0.85, 0.16, now);
+    this.triggerNoiseBurst(ctx, 240, 4200, 0.7, 0.55, 0.1, now + 0.02);
+    this.triggerTone(ctx, 'sawtooth', 58, 240, 0.7, 0.24, now);
+    this.triggerTone(ctx, 'sine', 44, 26, 1.15, 0.3, now);
+
+    const chord = [130.81, 196.0, 261.63, 392.0, 523.25];
+    for (let i = 0; i < chord.length; i += 1) {
+      const t = now + 0.03 + i * 0.03;
+      this.triggerTone(ctx, 'triangle', chord[i] * 2, chord[i] * 2.02, 0.8, 0.13, t);
+      this.triggerTone(ctx, 'sine', chord[i] * 4, chord[i] * 4, 0.5, 0.05, t + 0.01);
+    }
+  }
+
+  /** Rising charge sweep layered under the ~1.3 s era transformation. */
+  public playEvolutionCharge(durationSec = 1.3): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerTone(ctx, 'sawtooth', 70, 660, durationSec * 0.92, 0.12, now);
+    this.triggerTone(ctx, 'triangle', 110, 880, durationSec * 0.9, 0.09, now);
+    this.triggerNoiseBurst(ctx, 300, 5200, 1.2, durationSec * 0.85, 0.06, now);
+  }
+
+  /** Golden climax crack + chord when the evolved era form appears. */
+  public playEvolutionClimax(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerNoiseBurst(ctx, 6000, 220, 0.9, 0.7, 0.18, now);
+    this.triggerTone(ctx, 'sawtooth', 62, 28, 0.8, 0.3, now);
+    const chord = [261.63, 329.63, 392.0, 523.25, 659.25];
+    for (let i = 0; i < chord.length; i += 1) {
+      const t = now + i * 0.035;
+      this.triggerTone(ctx, 'triangle', chord[i], chord[i] * 1.01, 0.9, 0.15, t);
+      this.triggerTone(ctx, 'sine', chord[i] * 2, chord[i] * 2, 0.6, 0.06, t + 0.015);
+    }
+  }
+
   /** Reward jingle for beating the stored best run. */
   public playNewRecord(): void {
     const ctx = this.readyContext();

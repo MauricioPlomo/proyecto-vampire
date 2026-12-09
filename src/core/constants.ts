@@ -46,4 +46,6 @@ export const GAME_EVENTS = {
   UPGRADE_SELECTED: 'upgrade-selected',
   ERA_CHANGED: 'era-changed',
   WEAPON_FUSED: 'weapon-fused',
+  ULTIMATE_REQUESTED: 'ultimate-requested',
+  ULTIMATE_FIRED: 'ultimate-fired',
 } as const;

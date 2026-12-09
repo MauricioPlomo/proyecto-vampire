@@ -49,6 +49,7 @@ export class Player {
   private readonly invulnerabilityMs: number;
   private hitFlashRemainingMs = 0;
   private invulnerabilityRemainingMs = 0;
+  private transforming = false;
 
   constructor(
     scene: Phaser.Scene,
@@ -202,7 +203,10 @@ export class Player {
 
     if (this.invulnerabilityRemainingMs > 0) {
       this.invulnerabilityRemainingMs = Math.max(0, this.invulnerabilityRemainingMs - dtMs);
-      if (this.invulnerabilityRemainingMs > 0) {
+      if (this.transforming) {
+        // The evolution cinematic owns the hero's alpha; never blink mid-transformation.
+        this.sprite.setAlpha(1);
+      } else if (this.invulnerabilityRemainingMs > 0) {
         const blinkOn = Math.floor(this.invulnerabilityRemainingMs / 65) % 2 === 0;
         this.sprite.setAlpha(blinkOn ? 1 : 0.28);
       } else {
@@ -302,6 +306,22 @@ export class Player {
   /** Exposes the underlying sprite so cameras can track it cleanly. */
   public getSprite(): Phaser.GameObjects.Sprite {
     return this.sprite;
+  }
+
+  /** Locks the hero in the evolution pose: golden rim, no damage blink. */
+  public setTransforming(active: boolean): void {
+    this.transforming = active;
+    if (active) {
+      this.sprite.setAlpha(1);
+      this.rim.setTintFill(0xffe9a8).setAlpha(0.95);
+      return;
+    }
+    this.rim
+      .setTintFill(this.usesCustomSprite ? 0x8ff5ea : this.defaultTintColor)
+      .setAlpha(0.45);
+    if (this.invulnerabilityRemainingMs <= 0) {
+      this.sprite.setAlpha(1);
+    }
   }
 
   /**

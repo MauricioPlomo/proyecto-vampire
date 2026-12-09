@@ -2,6 +2,19 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 23:55 — Cataclismo Cronológico y evolución de era estilo Saiyan
+### Añadido
+- Medidor de últi 0–100 en `GameState` (`+0,6` por kill, `+0,4` por gema, `+6` por jefe) y medallón interactivo en el HUD inferior derecho con anillo de carga, atajo `E`, clic/táctil y pulso dorado al 100%.
+- `CombatSystem.triggerUltimate`: onda expansiva que daña a todos los enemigos visibles (620 × multiplicador), resta un 35% de vida máxima a los jefes, los empuja con knockback 1150 y encadena cámara, sonido y FX.
+- `FxSystem.ultimateShockwave`, `evolutionCharge` y `energyPillar`, más 8 pilares aditivos reutilizables; `AudioSystem.playUltimate`, `playEvolutionCharge` y `playEvolutionClimax`.
+- Cinemática de evolución en `GameScene`: 1,3 s de zoom ×1,45 progresivo, vibración creciente, pilares/anillos/relámpagos dorados, destello, cambio al sprite de la era, onda que repele enemigos e invulnerabilidad de 1,6 s.
+- Test del medidor de últi (carga por kills/gemas, tope y consumo único); `npm test` pasa a 26/26.
+
+### Modificado
+- `GameScene`: micro-slowmo de 150 ms al lanzar el Cataclismo y separación de FX (tiempo real) frente a simulación (tiempo ralentizado).
+- `Player.setTransforming`: pose dorada sin parpadeo de invulnerabilidad durante la transformación.
+- `core/constants`: eventos `ULTIMATE_REQUESTED` y `ULTIMATE_FIRED`.
+
 ## 2026-12-09 23:40 — Sin efectos duplicados y medallones en las cartas
 ### Añadido
 - Medallón en la parte superior de cada carta de nivel/cofre: sprite real del arma con halo brillante para `unlockWeapon` e iconos vectoriales nítidos en `UpgradeIcons` (cadencia, curación, perforación y abanico de proyectiles) para el resto de estadísticas.

@@ -73,6 +73,7 @@ interface ModalKeys {
   numOne: Phaser.Input.Keyboard.Key;
   numTwo: Phaser.Input.Keyboard.Key;
   numThree: Phaser.Input.Keyboard.Key;
+  e: Phaser.Input.Keyboard.Key;
 }
 
 interface LevelUpCardVisual {
@@ -159,6 +160,16 @@ export class UIScene extends Phaser.Scene {
   private readonly pauseButtonWidth = 82;
   private readonly topControlHeight = 30;
 
+  private ultimateButton?: Phaser.GameObjects.Container;
+  private ultimateRing?: Phaser.GameObjects.Graphics;
+  private ultimateGlow?: Phaser.GameObjects.Arc;
+  private ultimateCaption?: Phaser.GameObjects.Text;
+  private ultimatePercentText?: Phaser.GameObjects.Text;
+  private ultimatePulseTween?: Phaser.Tweens.Tween;
+  private ultimateWasReady = false;
+  private lastUltimatePercent = -1;
+  private readonly ultimateButtonSize = 72;
+
   private damageVignetteContainer?: Phaser.GameObjects.Container;
   private damageFlashTimerMs = 0;
 
@@ -216,6 +227,14 @@ export class UIScene extends Phaser.Scene {
     this.chestSequence = undefined;
     this.debugPanel = undefined;
     this.joystickState = { active: false, x: 0, y: 0 };
+    this.ultimateButton = undefined;
+    this.ultimateRing = undefined;
+    this.ultimateGlow = undefined;
+    this.ultimateCaption = undefined;
+    this.ultimatePercentText = undefined;
+    this.ultimatePulseTween = undefined;
+    this.ultimateWasReady = false;
+    this.lastUltimatePercent = -1;
   }
 
   public create(): void {
@@ -227,6 +246,7 @@ export class UIScene extends Phaser.Scene {
     this.createEraHud();
     this.createHudText();
     this.createTopRightControls();
+    this.createUltimateButton();
     this.createPauseMenu();
     this.createLevelUpModalContainer();
 
@@ -248,6 +268,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
+    this.game.events.on(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.bindKeyboardShortcuts();
@@ -282,6 +303,7 @@ export class UIScene extends Phaser.Scene {
     this.enemiesText?.setText(`Enemigos: ${activeEnemies}`);
 
     this.updateProgressionHud();
+    this.updateUltimateHud();
     this.updateEraHud(delta);
     this.updateDamageVignette(delta);
     this.debugPanel?.update();
@@ -682,6 +704,167 @@ export class UIScene extends Phaser.Scene {
     }
     audio.toggleMute();
     this.createTopRightControls();
+  }
+
+  /**
+   * Bottom-right Cataclismo medallion: a ring that fills with the stored meter,
+   * pulses at 100% and can be triggered by pointer, touch or the E key.
+   */
+  private createUltimateButton(): void {
+    this.ultimatePulseTween?.stop();
+    this.ultimatePulseTween = undefined;
+    this.ultimateButton?.destroy();
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const margin = gameConfig.ui.hudMargin;
+    const size = this.ultimateButtonSize;
+    const container = this.add
+      .container(width - margin - size / 2, height - margin - size / 2)
+      .setDepth(215);
+
+    const glow = this.add.circle(0, 0, size * 0.62, UI_THEME.gold, 0.1);
+    const backdrop = this.add
+      .circle(0, 0, size * 0.5, UI_THEME.voidBg, 0.94)
+      .setStrokeStyle(1.5, UI_THEME.bronze, 0.75);
+    const ring = this.add.graphics();
+
+    const caption = this.add
+      .text(0, -size * 0.3, 'CATACLISMO', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '8px',
+        fontStyle: '700',
+        color: UI_THEME.textMuted,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const keyLabel = this.add
+      .text(0, 3, 'E', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '20px',
+        fontStyle: '600',
+        color: UI_THEME.goldBrightHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const percent = this.add
+      .text(0, size * 0.3, '0%', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '10px',
+        fontStyle: '600',
+        color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const hitZone = this.add
+      .zone(0, 0, size, size)
+      .setInteractive({ useHandCursor: true });
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.tryActivateUltimate());
+
+    container.add([glow, backdrop, ring, caption, keyLabel, percent, hitZone]);
+
+    this.ultimateButton = container;
+    this.ultimateRing = ring;
+    this.ultimateGlow = glow;
+    this.ultimateCaption = caption;
+    this.ultimatePercentText = percent;
+    this.ultimateWasReady = false;
+    this.lastUltimatePercent = -1;
+  }
+
+  private updateUltimateHud(): void {
+    const state = this.getGameState();
+    if (!state || !this.ultimateButton) {
+      return;
+    }
+
+    const percent = Math.round((state.ultimateCharge / state.ultimateMaxCharge) * 100);
+    const ready = state.isUltimateReady();
+    this.ultimateButton.setVisible(!this.isPlayerDying && this.activeModal === 'none');
+
+    if (percent !== this.lastUltimatePercent) {
+      this.lastUltimatePercent = percent;
+      this.drawUltimateRing(percent / 100, ready);
+      this.ultimatePercentText?.setText(`${percent}%`);
+      this.ultimatePercentText?.setColor(
+        ready ? UI_THEME.goldBrightHex : UI_THEME.textSecondary,
+      );
+      this.ultimateCaption?.setColor(ready ? UI_THEME.goldBrightHex : UI_THEME.textMuted);
+      this.ultimateGlow?.setFillStyle(
+        ready ? UI_THEME.gold : UI_THEME.verdigris,
+        ready ? 0.32 : 0.1,
+      );
+    }
+
+    if (ready && !this.ultimateWasReady) {
+      this.ultimateWasReady = true;
+      this.ultimatePulseTween?.stop();
+      this.ultimatePulseTween = this.tweens.add({
+        targets: this.ultimateButton,
+        scaleX: 1.09,
+        scaleY: 1.09,
+        duration: 420,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    } else if (!ready && this.ultimateWasReady) {
+      this.ultimateWasReady = false;
+      this.ultimatePulseTween?.stop();
+      this.ultimatePulseTween = undefined;
+      this.ultimateButton.setScale(1);
+    }
+  }
+
+  private drawUltimateRing(ratio: number, ready: boolean): void {
+    const ring = this.ultimateRing;
+    if (!ring) {
+      return;
+    }
+    ring.clear();
+    const radius = this.ultimateButtonSize * 0.42;
+    ring.lineStyle(5, UI_THEME.voidBg, 0.95);
+    ring.strokeCircle(0, 0, radius);
+    if (ratio <= 0) {
+      return;
+    }
+    ring.lineStyle(5, ready ? 0xffe9a8 : 0x8ff5ea, 0.95);
+    ring.beginPath();
+    const start = -Math.PI / 2;
+    ring.arc(0, 0, radius, start, start + Math.PI * 2 * Math.min(1, ratio), false);
+    ring.strokePath();
+  }
+
+  private tryActivateUltimate(): void {
+    if (this.isPlayerDying || this.activeModal !== 'none') {
+      return;
+    }
+    if (!this.getGameState()?.isUltimateReady()) {
+      return;
+    }
+    this.game.events.emit(GAME_EVENTS.ULTIMATE_REQUESTED);
+  }
+
+  private onUltimateFired(): void {
+    this.ultimatePulseTween?.stop();
+    this.ultimatePulseTween = undefined;
+    this.ultimateWasReady = false;
+    this.lastUltimatePercent = -1;
+    if (!this.ultimateButton) {
+      return;
+    }
+    this.ultimateButton.setScale(1);
+    this.tweens.add({
+      targets: this.ultimateButton,
+      scaleX: 1.16,
+      scaleY: 1.16,
+      duration: 110,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+      onComplete: () => this.ultimateButton?.setScale(1),
+    });
   }
 
   private createPauseMenu(): void {
@@ -1245,11 +1428,13 @@ export class UIScene extends Phaser.Scene {
       numOne: keyboard.addKey(KeyCodes.NUMPAD_ONE, true),
       numTwo: keyboard.addKey(KeyCodes.NUMPAD_TWO, true),
       numThree: keyboard.addKey(KeyCodes.NUMPAD_THREE, true),
+      e: keyboard.addKey(KeyCodes.E, true),
     };
 
     this.modalKeys.esc.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
     this.modalKeys.p.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
     this.modalKeys.m.on(Phaser.Input.Keyboard.Events.DOWN, this.toggleAudioMute, this);
+    this.modalKeys.e.on(Phaser.Input.Keyboard.Events.DOWN, this.tryActivateUltimate, this);
 
     this.modalKeys.w.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
     this.modalKeys.up.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
@@ -1911,6 +2096,10 @@ export class UIScene extends Phaser.Scene {
       width - margin - this.pauseButtonWidth - 8 - this.topControlHeight / 2,
       controlCenterY,
     );
+    this.ultimateButton?.setPosition(
+      width - margin - this.ultimateButtonSize / 2,
+      height - margin - this.ultimateButtonSize / 2,
+    );
     this.debugPanel?.setLayout(width, height);
 
     if (this.activeModal === 'pause') {
@@ -2017,7 +2206,13 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
     this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
+    this.game.events.off(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
+
+    this.ultimatePulseTween?.stop();
+    this.ultimatePulseTween = undefined;
+    this.ultimateButton?.destroy();
+    this.ultimateButton = undefined;
 
     if (this.modalKeys) {
       for (const key of Object.values(this.modalKeys)) {

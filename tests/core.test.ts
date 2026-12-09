@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GameState, computeXpForNextLevel } from '../src/core/GameState';
+import {
+  GameState,
+  ULTIMATE_CHARGE_PER_GEM,
+  ULTIMATE_CHARGE_PER_KILL,
+  ULTIMATE_MAX_CHARGE,
+  computeXpForNextLevel,
+} from '../src/core/GameState';
 import { computeRunScore } from '../src/core/records';
 import {
   DEFAULT_OBSTACLE_THEME,
@@ -140,6 +146,31 @@ describe('GameState', () => {
     // 0.5 of the chest table (10 common / 55 rare / 35 legendary) is rare.
     const chestRoll = state.rollUpgradeChoices(1, config, () => 0.5, config.chestRarityWeights);
     expect(chestRoll[0]?.rarity).toBe('rare');
+  });
+
+  it('fills the ultimate meter from kills and gems, then consumes it once', () => {
+    const state = new GameState(100);
+
+    for (let i = 0; i < 70; i += 1) {
+      state.addUltimateCharge(ULTIMATE_CHARGE_PER_KILL);
+      state.addUltimateCharge(ULTIMATE_CHARGE_PER_GEM);
+    }
+    expect(state.isUltimateReady()).toBe(false);
+    expect(Math.round(state.ultimateCharge)).toBe(70);
+
+    for (let i = 0; i < 30; i += 1) {
+      state.addUltimateCharge(ULTIMATE_CHARGE_PER_KILL);
+      state.addUltimateCharge(ULTIMATE_CHARGE_PER_GEM);
+    }
+    expect(state.ultimateCharge).toBe(ULTIMATE_MAX_CHARGE);
+    expect(state.isUltimateReady()).toBe(true);
+
+    state.addUltimateCharge(500);
+    expect(state.ultimateCharge).toBe(ULTIMATE_MAX_CHARGE);
+
+    expect(state.consumeUltimate()).toBe(true);
+    expect(state.ultimateCharge).toBe(0);
+    expect(state.consumeUltimate()).toBe(false);
   });
 
   it('never offers two cards of the same effect in one roll', () => {

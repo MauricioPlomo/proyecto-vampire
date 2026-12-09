@@ -9,7 +9,7 @@ import {
   weaponsConfig,
 } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
-import { GameState } from '../core/GameState';
+import { GameState, ULTIMATE_CHARGE_PER_GEM } from '../core/GameState';
 import { frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
 import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
@@ -93,6 +93,21 @@ export class GameScene extends Phaser.Scene {
   private playerPositionState: Vec2 = { x: 0, y: 0 };
   private bossSnapshot: ActiveBossSnapshot = { name: '', hp: 0, maxHp: 1 };
 
+  private ultimateSlowmoMs = 0;
+  private evolutionActive = false;
+  private evolutionElapsedMs = 0;
+  private evolutionClimaxDone = false;
+  private evolutionShakeAccumulatorMs = 0;
+  private evolutionFxAccumulatorMs = 0;
+  private evolutionEra?: EraConfig;
+  private activeEraSpritePath?: string;
+
+  private static readonly ULTIMATE_SLOWMO_MS = 150;
+  private static readonly EVOLUTION_DURATION_MS = 1300;
+  private static readonly EVOLUTION_INVULNERABILITY_MS = 1600;
+  private static readonly EVOLUTION_CLIMAX_PROGRESS = 0.8;
+  private static readonly EVOLUTION_ZOOM_PEAK = 1.45;
+
   private static readonly DEATH_HITSTOP_MS = 120;
   private static readonly DEATH_SEQUENCE_DURATION_MS = 1100;
   private static readonly DEATH_FADE_MS = 380;
@@ -141,6 +156,14 @@ export class GameScene extends Phaser.Scene {
     this.deathShattered = false;
     this.deathFadeStarted = false;
     this.deathShards = [];
+    this.ultimateSlowmoMs = 0;
+    this.evolutionActive = false;
+    this.evolutionElapsedMs = 0;
+    this.evolutionClimaxDone = false;
+    this.evolutionShakeAccumulatorMs = 0;
+    this.evolutionFxAccumulatorMs = 0;
+    this.evolutionEra = undefined;
+    this.activeEraSpritePath = undefined;
     this.playerPositionState = {
       x: gameConfig.player.spawnX,
       y: gameConfig.player.spawnY,
@@ -194,6 +217,7 @@ export class GameScene extends Phaser.Scene {
     this.obstacleSystem = new ObstacleSystem(this, firstEra);
     this.player = new Player(this, gameConfig.player, firstEra.playerSpritePath);
     this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
+    this.activeEraSpritePath = firstEra.playerSpritePath;
     this.inputSystem = new InputSystem(this);
     this.floatingTextSystem = new FloatingTextSystem(
       this,
@@ -292,7 +316,10 @@ export class GameScene extends Phaser.Scene {
       initialEraId: firstEra.id,
       gameState: this.gameState,
       isSpawnBlocked: (x, y, radius) => this.obstacleSystem?.isBlocked(x, y, radius) ?? false,
-      onGemCollected: () => this.audioSystem?.playGemPickup(),
+      onGemCollected: () => {
+        this.audioSystem?.playGemPickup();
+        this.gameState?.addUltimateCharge(ULTIMATE_CHARGE_PER_GEM);
+      },
       onCoinCollected: (grantedCoins) => {
         this.saveSystem?.addCoins(grantedCoins);
         this.audioSystem?.playCoinPickup();
@@ -414,6 +441,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.on(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
+    this.game.events.on(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.on(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
     this.game.events.on(GAME_EVENTS.FINAL_CHEST_COMPLETED, this.onFinalChestCompleted, this);
@@ -448,8 +476,15 @@ export class GameScene extends Phaser.Scene {
     }
 
     // Clamp dt so tab-switching does not cause large position jumps.
-    const dtMs = Math.min(delta, 100);
-    const dtSeconds = dtMs / 1000;
+    const realDtMs = Math.min(delta, 100);
+    const dtSeconds = realDtMs / 1000;
+    // Cataclismo hitstop: 150 ms of heavily slowed simulation, FX keep real time.
+    let dtMs = realDtMs;
+    if (this.ultimateSlowmoMs > 0) {
+      this.ultimateSlowmoMs = Math.max(0, this.ultimateSlowmoMs - realDtMs);
+      dtMs = realDtMs * 0.3;
+    }
+    const simDtSeconds = dtMs / 1000;
     const smoothLerp = frameRateIndependentLerp(gameConfig.camera.followLerp, dtSeconds);
     this.cameras.main.setLerp(smoothLerp, smoothLerp);
     this.fxSystem?.update(dtSeconds);
@@ -461,11 +496,12 @@ export class GameScene extends Phaser.Scene {
 
     const moveInput = this.inputSystem.getMovementVector();
     this.player.update(
-      dtSeconds,
+      simDtSeconds,
       dtMs,
       moveInput,
       this.gameState.statMultipliers.moveSpeed,
     );
+    this.updateEraEvolution(realDtMs);
 
     const obstacleFix = this.obstacleSystem?.resolve(
       this.player.x,
@@ -480,8 +516,8 @@ export class GameScene extends Phaser.Scene {
     this.waveSystem.recycleOutOfRange(this.cameras.main, this.player);
     this.eraSystem.update(dtMs, this.cameras.main);
     this.waveSystem.update(dtMs, this.cameras.main, this.player);
-    this.combatSystem.update(dtSeconds, dtMs, this.player);
-    this.floatingTextSystem.update(dtSeconds, dtMs);
+    this.combatSystem.update(simDtSeconds, dtMs, this.player);
+    this.floatingTextSystem.update(simDtSeconds, dtMs);
     this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
 
     if (this.gameState.hp <= 0) {
@@ -490,7 +526,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     const shouldLevelUp = this.pickupSystem.update(
-      dtSeconds,
+      simDtSeconds,
       dtMs,
       this.cameras.main,
       this.player,
@@ -537,8 +573,11 @@ export class GameScene extends Phaser.Scene {
     this.deathElapsedMs = 0;
     this.deathShattered = false;
     this.deathFadeStarted = false;
+    this.evolutionActive = false;
+    this.evolutionEra = undefined;
 
     this.inputSystem?.resetInputs();
+    this.player.setTransforming(false);
     this.player.enterDeathImpact();
     this.audioSystem?.playPlayerDeath();
     this.cameras.main.shake(140, 0.0085);
@@ -586,7 +625,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateTacticalCameraZoom(dtSeconds: number): void {
-    if (!this.player || this.isDying || this.player.isDying || !this.waveSystem) {
+    if (
+      !this.player ||
+      this.isDying ||
+      this.player.isDying ||
+      !this.waveSystem ||
+      this.evolutionActive
+    ) {
       return;
     }
     const combatState = this.waveSystem.getTacticalCombatState();
@@ -846,9 +891,128 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
-    this.cameras.main.shake(300, 0.0065);
-    this.audioSystem?.playEraChange();
+    const cinematic = era ? this.startEraEvolution(era) : false;
+    if (!cinematic) {
+      this.cameras.main.shake(300, 0.0065);
+      this.audioSystem?.playEraChange();
+    }
     this.checkWeaponFusions();
+  }
+
+  private onUltimateRequested(): void {
+    if (!this.player || !this.combatSystem || this.isDying || this.runEnded) {
+      return;
+    }
+    if (!this.combatSystem.triggerUltimate(this.player)) {
+      return;
+    }
+    this.ultimateSlowmoMs = GameScene.ULTIMATE_SLOWMO_MS;
+    this.game.events.emit(GAME_EVENTS.ULTIMATE_FIRED);
+  }
+
+  /**
+   * Saiyan-style era evolution: 1.3 s of charged zoom, golden pillars and
+   * lightning around the hero, then a flash, the new era sprite, a repulsion
+   * shockwave and a smooth return to the normal camera. Each era change grants
+   * ~1.6 s of invulnerability so the transformation is never punished.
+   */
+  private startEraEvolution(era: EraConfig): boolean {
+    const previousPath = this.activeEraSpritePath;
+    this.activeEraSpritePath = era.playerSpritePath ?? previousPath;
+    if (!this.player || this.isDying || !era.playerSpritePath) {
+      return false;
+    }
+    if (this.evolutionActive) {
+      // A second era jump (debug) wins instantly instead of finishing the old pose.
+      this.endEraEvolution();
+      this.player.applyEraSprite(era.playerSpritePath);
+      return false;
+    }
+
+    this.evolutionActive = true;
+    this.evolutionElapsedMs = 0;
+    this.evolutionClimaxDone = false;
+    this.evolutionShakeAccumulatorMs = 0;
+    this.evolutionFxAccumulatorMs = 0;
+    this.evolutionEra = era;
+    this.player.grantInvulnerability(GameScene.EVOLUTION_INVULNERABILITY_MS);
+    this.player.setTransforming(true);
+    // EraSystem swaps the texture before emitting; hold the old body until the flash.
+    this.player.applyEraSprite(previousPath);
+    this.audioSystem?.playEvolutionCharge(GameScene.EVOLUTION_DURATION_MS / 1000);
+    this.cameras.main.shake(180, 0.002);
+    return true;
+  }
+
+  private updateEraEvolution(dtMs: number): void {
+    if (!this.evolutionActive || !this.player) {
+      return;
+    }
+
+    this.evolutionElapsedMs += dtMs;
+    const progress = Math.min(1, this.evolutionElapsedMs / GameScene.EVOLUTION_DURATION_MS);
+    const camera = this.cameras.main;
+    const zoomBase = getRenderDpr() * this.viewportZoomScale * this.tacticalZoomFactor;
+
+    const climaxAt = GameScene.EVOLUTION_CLIMAX_PROGRESS;
+    const zoomT =
+      progress < climaxAt
+        ? easeOutCubic(progress / climaxAt)
+        : 1 - easeOutCubic((progress - climaxAt) / (1 - climaxAt));
+    camera.setZoom(
+      zoomBase * (1 + (GameScene.EVOLUTION_ZOOM_PEAK - 1) * Math.max(0, zoomT)),
+    );
+
+    this.evolutionShakeAccumulatorMs += dtMs;
+    if (this.evolutionShakeAccumulatorMs >= 180 && progress < 0.85) {
+      this.evolutionShakeAccumulatorMs = 0;
+      camera.shake(170, 0.0015 + 0.008 * progress);
+    }
+
+    this.evolutionFxAccumulatorMs += dtMs;
+    if (this.evolutionFxAccumulatorMs >= 90 && progress < climaxAt) {
+      this.evolutionFxAccumulatorMs = 0;
+      this.fxSystem?.evolutionCharge(this.player.x, this.player.y, progress, 0xefc368);
+    }
+
+    if (!this.evolutionClimaxDone && progress >= climaxAt) {
+      this.triggerEvolutionClimax();
+    }
+
+    if (progress >= 1) {
+      this.endEraEvolution();
+    }
+  }
+
+  private triggerEvolutionClimax(): void {
+    if (!this.player || !this.evolutionEra) {
+      return;
+    }
+    this.evolutionClimaxDone = true;
+    const { x, y } = this.player;
+    this.player.applyEraSprite(this.evolutionEra.playerSpritePath);
+    this.player.setTransforming(false);
+
+    this.fxSystem?.burst(x, y, 40, 0xffe9a8, {
+      speedMin: 140,
+      speedMax: 480,
+      sizeMin: 4,
+      sizeMax: 12,
+      lifeMs: 760,
+      drag: 2,
+    });
+    this.fxSystem?.ring(x, y, 300, 0xefc368, 620, 4);
+    this.fxSystem?.ring(x, y, 180, 0x8ff5ea, 420, 2);
+    this.combatSystem?.repelEnemiesAround(x, y, 280, 520);
+    this.audioSystem?.playEvolutionClimax();
+    this.cameras.main.flash(220, 255, 238, 190);
+    this.cameras.main.shake(260, 0.009);
+  }
+
+  private endEraEvolution(): void {
+    this.evolutionActive = false;
+    this.evolutionEra = undefined;
+    this.player?.setTransforming(false);
   }
 
   /**
@@ -934,6 +1098,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.off(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
+    this.game.events.off(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.off(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
     this.game.events.off(GAME_EVENTS.FINAL_CHEST_COMPLETED, this.onFinalChestCompleted, this);
@@ -984,4 +1149,10 @@ export class GameScene extends Phaser.Scene {
     this.obstacleSystem = undefined;
     this.player = undefined;
   }
+}
+
+/** Fast-out easing for the evolution zoom ramp; clamps inputs to 0..1. */
+function easeOutCubic(value: number): number {
+  const t = Math.max(0, Math.min(1, value));
+  return 1 - Math.pow(1 - t, 3);
 }

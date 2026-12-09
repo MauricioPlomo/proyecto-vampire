@@ -28,6 +28,15 @@ const DEFAULT_STAT_CAPS: StatCaps = {
 };
 
 /**
+ * Cataclismo Cronológico charge: one kill plus its XP gem moves the meter 1%,
+ * so roughly 40 s of active fighting fills it without a passive trickle.
+ */
+export const ULTIMATE_CHARGE_PER_KILL = 0.6;
+export const ULTIMATE_CHARGE_PER_GEM = 0.4;
+export const ULTIMATE_CHARGE_PER_BOSS = 6;
+export const ULTIMATE_MAX_CHARGE = 100;
+
+/**
  * Computes XP required to advance from `level` to `level + 1`.
  * Brisk early levels (1-8) so clearing event waves accelerates initial builds,
  * followed by steeper mid/late scaling to prevent premature immortality.
@@ -66,6 +75,8 @@ export class GameState {
   public elapsedTimeMs: number;
   public currentEraIndex: number;
   public currentEraName: string;
+  public ultimateCharge = 0;
+  public readonly ultimateMaxCharge = ULTIMATE_MAX_CHARGE;
   public readonly caps: StatCaps;
 
   private readonly initialMaxHp: number;
@@ -141,6 +152,30 @@ export class GameState {
       return;
     }
     this.xp += amount;
+  }
+
+  /** Feeds the Cataclismo Cronológico meter from kills and XP gems. */
+  public addUltimateCharge(amount: number): void {
+    if (amount <= 0 || this.isUltimateReady()) {
+      return;
+    }
+    const next = this.ultimateCharge + amount;
+    // Float sums of 0.6 + 0.4 must still land exactly on a full, castable meter.
+    this.ultimateCharge =
+      next >= this.ultimateMaxCharge - 1e-6 ? this.ultimateMaxCharge : next;
+  }
+
+  public isUltimateReady(): boolean {
+    return this.ultimateCharge >= this.ultimateMaxCharge - 1e-6;
+  }
+
+  /** Empties a fully charged Ulti and returns whether it could be cast. */
+  public consumeUltimate(): boolean {
+    if (!this.isUltimateReady()) {
+      return false;
+    }
+    this.ultimateCharge = 0;
+    return true;
   }
 
   public canLevelUp(): boolean {
@@ -457,6 +492,7 @@ export class GameState {
     this.frenzyFireRateBonus = 0;
     this.extraProjectiles = 0;
     this.bonusPierce = 0;
+    this.ultimateCharge = 0;
     this.statMultipliers.damage = 1;
     this.statMultipliers.fireRate = 1;
     this.statMultipliers.moveSpeed = 1;
