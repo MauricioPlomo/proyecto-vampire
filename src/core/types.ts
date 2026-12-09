@@ -51,6 +51,52 @@ export interface UpgradeConfig {
 
 export type WorldPickupEffect = 'heal' | 'magnetAll' | 'frenzy' | 'gold';
 
+export type ArcanaEffectId =
+  | 'seismic_bounce'
+  | 'vital_overload'
+  | 'crystal_pact'
+  | 'temporal_echo'
+  | 'gravitational_magnet'
+  | 'war_alchemy';
+
+export interface ArcanaConfig {
+  id: string;
+  name: string;
+  description: string;
+  effect: ArcanaEffectId;
+  accentColor: string;
+}
+
+export interface CharacterModifiers {
+  damage?: number;
+  fireRate?: number;
+  maxHp?: number;
+  projectileRange?: number;
+  pierce?: number;
+  ultimateCharge?: number;
+}
+
+export interface CharacterUnlockConfig {
+  kind: 'default' | 'coinsOrEra' | 'achievement';
+  cost?: number;
+  eraIndex?: number;
+  victory?: boolean;
+  endlessWave?: number;
+}
+
+export interface CharacterConfig {
+  id: string;
+  name: string;
+  description: string;
+  startingWeaponId: string;
+  tintColor: string;
+  auraColor: string;
+  modifiers: CharacterModifiers;
+  unlock: CharacterUnlockConfig;
+}
+
+export type ChestKind = 'gold' | 'final' | 'arcane';
+
 export interface WorldPickupConfig {
   id: string;
   name: string;
@@ -132,6 +178,8 @@ export interface EraObstacleConfig {
 
 export interface EraConfig {
   id: string;
+  /** Elite mini-boss spawned when the era clock reaches 50%. */
+  miniBossId?: string;
   name: string;
   durationSeconds: number;
   fastDurationSeconds: number;
@@ -263,6 +311,8 @@ export interface EnemyConfig {
   name: string;
   archetype?: EnemyArchetype;
   isBoss?: boolean;
+  /** Mid-era elite: 1.35x visual size, violet aura and a telegraphed attack. */
+  isMiniBoss?: boolean;
   maxConcurrent?: number;
   textureKey: string;
   spritePath?: string;

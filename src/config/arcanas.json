@@ -1,0 +1,44 @@
+[
+  {
+    "id": "seismic_bounce",
+    "name": "Rebote Sísmico",
+    "description": "Los proyectiles rebotan una vez en obstáculos y bordes en lugar de romperse.",
+    "effect": "seismic_bounce",
+    "accentColor": "#a855f7"
+  },
+  {
+    "id": "vital_overload",
+    "name": "Sobrecarga Vital",
+    "description": "Curarse al 100% de HP desata una nova de daño alrededor del héroe.",
+    "effect": "vital_overload",
+    "accentColor": "#c084fc"
+  },
+  {
+    "id": "crystal_pact",
+    "name": "Pacto de Cristal",
+    "description": "+55% Daño y Cadencia, pero -30% Vida Máxima.",
+    "effect": "crystal_pact",
+    "accentColor": "#d8b4fe"
+  },
+  {
+    "id": "temporal_echo",
+    "name": "Eco Temporal",
+    "description": "20% de probabilidad de repetir cada ráfaga de proyectiles.",
+    "effect": "temporal_echo",
+    "accentColor": "#8b5cf6"
+  },
+  {
+    "id": "gravitational_magnet",
+    "name": "Imán Gravitacional",
+    "description": "Atraer gemas ralentiza a los enemigos cercanos al héroe.",
+    "effect": "gravitational_magnet",
+    "accentColor": "#7c3aed"
+  },
+  {
+    "id": "war_alchemy",
+    "name": "Alquimia Bélica",
+    "description": "+15% Daño por cada 200 monedas acumuladas durante la partida.",
+    "effect": "war_alchemy",
+    "accentColor": "#a78bfa"
+  }
+]

@@ -1,3 +1,5 @@
+import rawArcanas from './arcanas.json';
+import rawCharacters from './characters.json';
 import rawEnemies from './enemies.json';
 import rawEras from './eras.json';
 import rawFusions from './fusions.json';
@@ -7,6 +9,8 @@ import rawPickups from './pickups.json';
 import rawUpgrades from './upgrades.json';
 import rawWeapons from './weapons.json';
 import type {
+  ArcanaConfig,
+  CharacterConfig,
   EnemyConfig,
   ErasDataConfig,
   FusionConfig,
@@ -35,6 +39,10 @@ export const metaUpgradesData: MetaUpgradesDataConfig =
 export const pickupsData: PickupsDataConfig = rawPickups as PickupsDataConfig;
 
 export const fusionsData: FusionConfig[] = rawFusions as FusionConfig[];
+
+export const arcanasData: ArcanaConfig[] = rawArcanas as ArcanaConfig[];
+
+export const charactersData: CharacterConfig[] = rawCharacters as CharacterConfig[];
 
 /**
  * Converts a CSS hex color string (e.g. "#4fd1c5") into a numeric 0xRRGGBB value.

@@ -157,6 +157,7 @@ export class CombatSystem {
     this.elapsedMs += dtMs;
     this.rebuildSpatialGrid();
     this.updateEnemies(dtSeconds, dtMs, player);
+    this.resolveArcanaVitalNova(player);
     this.updateBossHazards(player);
     this.updateOrbitWeapons(dtMs, player);
     this.updateAutoFire(dtMs, player);
@@ -177,7 +178,7 @@ export class CombatSystem {
 
     const camera = this.scene.cameras.main;
     const radius = Math.max(camera.worldView.width, camera.worldView.height) * 0.62;
-    const flatDamage = 620 * this.gameState.statMultipliers.damage;
+    const flatDamage = 620 * this.gameState.getDamageMultiplier();
     const color = 0x8ff5ea;
 
     this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
@@ -284,14 +285,20 @@ export class CombatSystem {
       // marked ground zones stay exactly where the player was warned.
       const bossLocked =
         enemy.archetype === 'boss' && this.stepBossAbilities(enemy, dtMs, player);
+      const slowMult = this.gameState.getMagnetSlowMultiplier(
+        player.x,
+        player.y,
+        enemy.x,
+        enemy.y,
+      );
 
       if (!bossLocked) {
         if (enemy.archetype === 'shooter') {
-          this.stepShooterAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
+          this.stepShooterAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq, slowMult);
         } else if (enemy.archetype === 'charger') {
-          this.stepChargerAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq);
+          this.stepChargerAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq, slowMult);
         } else {
-          this.stepChaserSteering(enemy, dtSeconds, player, dx, dy, distSq);
+          this.stepChaserSteering(enemy, dtSeconds, player, dx, dy, distSq, slowMult);
         }
       }
 
@@ -318,6 +325,7 @@ export class CombatSystem {
     dx: number,
     dy: number,
     distSq: number,
+    speedMult = 1,
   ): void {
     let steerX = dx;
     let steerY = dy;
@@ -336,8 +344,8 @@ export class CombatSystem {
     const approxDist = approxOctagonalDistance(steerX, steerY);
     if (approxDist > 1e-4) {
       const invDist = 1 / approxDist;
-      enemy.x += steerX * invDist * enemy.speed * dtSeconds;
-      enemy.y += steerY * invDist * enemy.speed * dtSeconds;
+      enemy.x += steerX * invDist * enemy.speed * speedMult * dtSeconds;
+      enemy.y += steerY * invDist * enemy.speed * speedMult * dtSeconds;
     }
   }
 
@@ -349,6 +357,7 @@ export class CombatSystem {
     dx: number,
     dy: number,
     distSq: number,
+    speedMult = 1,
   ): void {
     const cfg = enemy.configRef;
     const preferredRange = cfg?.preferredRange ?? 320;
@@ -375,8 +384,8 @@ export class CombatSystem {
       const approxDist = approxOctagonalDistance(dx, dy);
       if (approxDist > 1e-4) {
         const invDist = 1 / approxDist;
-        enemy.x += dx * invDist * enemy.speed * dtSeconds;
-        enemy.y += dy * invDist * enemy.speed * dtSeconds;
+        enemy.x += dx * invDist * enemy.speed * speedMult * dtSeconds;
+        enemy.y += dy * invDist * enemy.speed * speedMult * dtSeconds;
       }
     } else if (enemy.actionCooldownMs <= 0) {
       enemy.aiPhase = 'telegraph';
@@ -393,6 +402,7 @@ export class CombatSystem {
     dx: number,
     dy: number,
     distSq: number,
+    speedMult = 1,
   ): void {
     const cfg = enemy.configRef;
     const triggerRange = cfg?.triggerRange ?? 240;
@@ -442,8 +452,8 @@ export class CombatSystem {
     const approxDist = approxOctagonalDistance(dx, dy);
     if (approxDist > 1e-4) {
       const invDist = 1 / approxDist;
-      enemy.x += dx * invDist * enemy.speed * dtSeconds;
-      enemy.y += dy * invDist * enemy.speed * dtSeconds;
+      enemy.x += dx * invDist * enemy.speed * speedMult * dtSeconds;
+      enemy.y += dy * invDist * enemy.speed * speedMult * dtSeconds;
     }
   }
 
@@ -938,8 +948,16 @@ export class CombatSystem {
       }
 
       const target: SpatialEntity | null =
-        this.spatialGrid.findNearest(player.x, player.y, weaponConfig.range) ??
-        this.propSpatialGrid?.findNearest(player.x, player.y, weaponConfig.range) ??
+        this.spatialGrid.findNearest(
+          player.x,
+          player.y,
+          weaponConfig.range * this.gameState.projectileRangeMultiplier,
+        ) ??
+        this.propSpatialGrid?.findNearest(
+          player.x,
+          player.y,
+          weaponConfig.range * this.gameState.projectileRangeMultiplier,
+        ) ??
         null;
       if (!target) {
         this.weaponCooldowns.set(weaponId, 0);
@@ -965,8 +983,11 @@ export class CombatSystem {
   ): void {
     const baseDir = normalizeVector(target.x - player.x, target.y - player.y);
     const baseAngle = Math.atan2(baseDir.y, baseDir.x);
-    const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
+    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
     const bonusPierce = this.gameState.bonusPierce;
+    const echoBurst =
+      this.gameState.hasArcana('temporal_echo') && Math.random() < 0.2 ? 2 : 1;
+    const bounces = this.gameState.hasArcana('seismic_bounce') ? 1 : 0;
 
     this.fxSystem?.muzzleFlash(
       player.x,
@@ -975,26 +996,52 @@ export class CombatSystem {
       parseHexColor(weaponConfig.color),
     );
 
-    for (let k = 0; k < count; k += 1) {
-      const projectile = this.projectilePool.acquire();
-      if (!projectile) {
-        break;
+    for (let burst = 0; burst < echoBurst; burst += 1) {
+      const burstOffset = burst * 0.06;
+      for (let k = 0; k < count; k += 1) {
+        const projectile = this.projectilePool.acquire();
+        if (!projectile) {
+          break;
+        }
+
+        const offsetIndex = k - (count - 1) / 2;
+        const angle = baseAngle + burstOffset + offsetIndex * SPREAD_STEP_RAD;
+        const dirX = count === 1 ? baseDir.x : Math.cos(angle);
+        const dirY = count === 1 ? baseDir.y : Math.sin(angle);
+
+        projectile.spawn(player.x, player.y, dirX, dirY, weaponConfig, bonusPierce);
+        projectile.damage = damage;
+        projectile.bouncesLeft = bounces;
       }
-
-      const offsetIndex = k - (count - 1) / 2;
-      const angle = baseAngle + offsetIndex * SPREAD_STEP_RAD;
-      const dirX = count === 1 ? baseDir.x : Math.cos(angle);
-      const dirY = count === 1 ? baseDir.y : Math.sin(angle);
-
-      projectile.spawn(player.x, player.y, dirX, dirY, weaponConfig, bonusPierce);
-      projectile.damage = damage;
     }
+  }
+
+  /** Sobrecarga Vital: a full heal releases a purple damage nova. */
+  private resolveArcanaVitalNova(player: Player): void {
+    if (!this.gameState.consumeVitalNova()) {
+      return;
+    }
+
+    const radius = 300;
+    const damage = 180 * this.gameState.getDamageMultiplier();
+    this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
+    for (let i = 0; i < this.nearbyBuffer.length; i += 1) {
+      const enemy = this.nearbyBuffer[i];
+      if (!enemy.active) {
+        continue;
+      }
+      const dir = normalizeVector(enemy.x - player.x, enemy.y - player.y);
+      this.applyEnemyDamage(enemy, damage, '#c084fc', dir.x, dir.y, 420);
+    }
+
+    this.fxSystem?.ring(player.x, player.y, radius, 0xc084fc, 420, 5);
+    this.audioSystem?.playEventAlert();
   }
 
   /** Damaging ring around the player, one pulse per configured tick. */
   private fireAura(weaponConfig: WeaponConfig, player: Player): void {
     const radius = weaponConfig.auraRadius ?? 110;
-    const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
+    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
     const color = parseHexColor(weaponConfig.color);
 
     this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
@@ -1018,7 +1065,7 @@ export class CombatSystem {
 
     const jumps = Math.max(1, weaponConfig.chainCount ?? 3);
     const jumpRange = weaponConfig.chainRange ?? 220;
-    const damage = weaponConfig.damage * this.gameState.statMultipliers.damage;
+    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
     const color = parseHexColor(weaponConfig.color);
     const points: { x: number; y: number }[] = [{ x: player.x, y: player.y }];
     const struck = new Set<number>();
@@ -1059,7 +1106,7 @@ export class CombatSystem {
   /** Positions orbital shards and applies their contact damage with per-enemy cooldown. */
   private updateOrbitWeapons(_dtMs: number, player: Player): void {
     const unlocked = this.gameState.unlockedWeapons;
-    const damageScale = this.gameState.statMultipliers.damage;
+    const damageScale = this.gameState.getDamageMultiplier();
 
     for (const [weaponId, sprites] of this.orbitSprites) {
       const config = this.weaponsRegistry[weaponId];
@@ -1216,7 +1263,7 @@ export class CombatSystem {
 
     if (wasActive && !enemy.active) {
       const color = parseHexColor(colorHex);
-      this.fxSystem?.deathBurst(enemy.x, enemy.y, color, enemy.isBoss);
+      this.fxSystem?.deathBurst(enemy.x, enemy.y, color, enemy.isBoss || enemy.isMiniBoss);
       this.audioSystem?.playKill();
     }
   }
@@ -1241,9 +1288,36 @@ export class CombatSystem {
         this.fxSystem?.trail(projectile.x, projectile.y, parseHexColor(projectile.color), 5);
       }
 
+      // Rebote Sísmico bounces once off the camera border before expiring.
+      if (projectile.bouncesLeft > 0) {
+        const view = this.scene.cameras.main.worldView;
+        if (projectile.x <= view.left + projectile.radius) {
+          projectile.x = view.left + projectile.radius;
+          projectile.bouncesLeft -= 1;
+          projectile.bounce('x', 2);
+        } else if (projectile.x >= view.right - projectile.radius) {
+          projectile.x = view.right - projectile.radius;
+          projectile.bouncesLeft -= 1;
+          projectile.bounce('x', 2);
+        } else if (projectile.y <= view.top + projectile.radius) {
+          projectile.y = view.top + projectile.radius;
+          projectile.bouncesLeft -= 1;
+          projectile.bounce('y', 2);
+        } else if (projectile.y >= view.bottom - projectile.radius) {
+          projectile.y = view.bottom - projectile.radius;
+          projectile.bouncesLeft -= 1;
+          projectile.bounce('y', 2);
+        }
+      }
+
       if (this.obstacles?.isBlocked(projectile.x, projectile.y, projectile.radius)) {
-        this.projectilePool.releaseAt(i);
-        continue;
+        if (projectile.bouncesLeft > 0) {
+          projectile.bouncesLeft -= 1;
+          projectile.bounce('both', projectile.radius * 3);
+        } else {
+          this.projectilePool.releaseAt(i);
+          continue;
+        }
       }
 
       // Player projectiles can shoot down incoming enemy projectiles cleanly.

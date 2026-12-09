@@ -9,6 +9,7 @@ import {
 import type { ObjectPool } from '../core/ObjectPool';
 import type {
   BreakablePropConfig,
+  ChestKind,
   GameConfig,
   PickupsDataConfig,
   SpatialEntity,
@@ -66,7 +67,7 @@ export interface PickupSystemDeps {
   isSpawnBlocked?: (x: number, y: number, radius: number) => boolean;
   onGemCollected?: () => void;
   onCoinCollected?: (grantedCoins: number) => void;
-  onChestOpened?: (isFinalBossChest: boolean) => void;
+  onChestOpened?: (kind: ChestKind) => void;
   onWorldPickupCollected?: (payload: WorldPickupCollectedPayload) => void;
 }
 
@@ -89,7 +90,7 @@ export class PickupSystem {
 
   private readonly onGemCollected?: () => void;
   private readonly onCoinCollected?: (grantedCoins: number) => void;
-  private readonly onChestOpened?: (isFinalBossChest: boolean) => void;
+  private readonly onChestOpened?: (kind: ChestKind) => void;
   private readonly onWorldPickupCollected?: (payload: WorldPickupCollectedPayload) => void;
 
   private currentEraId: string;
@@ -257,10 +258,10 @@ export class PickupSystem {
     }
   }
 
-  public spawnChest(x: number, y: number, isFinalBossChest = false): void {
+  public spawnChest(x: number, y: number, kind: ChestKind = 'gold'): void {
     const chest = this.chestPool.acquire();
     if (chest) {
-      chest.spawn(x, y, isFinalBossChest);
+      chest.spawn(x, y, kind);
     }
   }
 
@@ -333,6 +334,7 @@ export class PickupSystem {
         this.gameState.addXp(gem.xpValue);
         this.onGemCollected?.();
       },
+      true,
     );
 
     this.updateMagneticPool(
@@ -535,9 +537,9 @@ export class PickupSystem {
 
       chest.update(dtSeconds);
       if (circlesOverlap(player.x, player.y, player.radius, chest.x, chest.y, chest.radius)) {
-        const isFinal = chest.isFinalBossChest;
+        const kind = chest.kind;
         this.chestPool.releaseAt(i);
-        this.onChestOpened?.(isFinal);
+        this.onChestOpened?.(kind);
       }
     }
   }
@@ -548,6 +550,7 @@ export class PickupSystem {
     magnetRadiusSq: number,
     magnetStep: number,
     onCollect: (item: T) => void,
+    markGemAttraction = false,
   ): void {
     const active = pool.active;
     for (let i = active.length - 1; i >= 0; i -= 1) {
@@ -572,6 +575,9 @@ export class PickupSystem {
       }
 
       if (item.magnetized) {
+        if (markGemAttraction) {
+          this.gameState.noteGemAttraction();
+        }
         const approxDist = approxOctagonalDistance(dx, dy);
         if (approxDist <= magnetStep) {
           onCollect(item);

@@ -50,6 +50,7 @@ export const GAME_EVENTS = {
   ENDLESS_STARTED: 'endless-started',
   ENDLESS_WAVE_STARTED: 'endless-wave-started',
   BOSS_SPAWNED: 'boss-spawned',
+  MINI_BOSS_SPAWNED: 'mini-boss-spawned',
   EVENT_WAVE_STARTED: 'event-wave-started',
   UPGRADE_SELECTED: 'upgrade-selected',
   ERA_CHANGED: 'era-changed',

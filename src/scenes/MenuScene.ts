@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { gameConfig, metaUpgradesData, parseHexColor } from '../config';
+import { charactersData, gameConfig, metaUpgradesData, parseHexColor } from '../config';
 import { REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
-import type { MetaUpgradeConfig } from '../core/types';
+import type { CharacterConfig, MetaUpgradeConfig } from '../core/types';
 import type { AudioSystem } from '../systems/AudioSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import {
@@ -34,6 +34,9 @@ export interface MenuShopLayoutMetrics {
   playY: number;
   playW: number;
   playH: number;
+  characterY: number;
+  characterH: number;
+  characterGap: number;
   shopHeaderY: number;
   cardsStartY: number;
   cols: number;
@@ -94,8 +97,12 @@ export function computeMenuShopLayout(
   }
 
   const playW = Math.min(width >= 760 && !isShort ? 360 : 320, Math.max(200, width - margin * 2));
+  const characterH = isVeryShort ? 30 : isShort ? 34 : 40;
+  const characterGap = width < 480 ? 6 : 10;
+  const characterY =
+    playY + playH / 2 + (isVeryShort ? 9 : isShort ? 12 : 18) + characterH / 2;
   const shopHeaderY =
-    playY + playH / 2 + (isVeryShort ? 14 : isShort ? 20 : width >= 760 ? 38 : 24);
+    characterY + characterH / 2 + (isVeryShort ? 10 : isShort ? 14 : width >= 760 ? 24 : 18);
   const cardsStartY = shopHeaderY + (isVeryShort ? 14 : isShort ? 16 : 24);
   const availableH = Math.max(80, height - cardsStartY - margin);
   const gapX = width < 640 ? 12 : isShort ? 16 : width >= 1000 ? 24 : 20;
@@ -137,6 +144,9 @@ export function computeMenuShopLayout(
     playY,
     playW,
     playH,
+    characterY,
+    characterH,
+    characterGap,
     shopHeaderY,
     cardsStartY,
     cols,
@@ -414,6 +424,24 @@ export class MenuScene extends Phaser.Scene {
     });
     this.container.add([playButton, settingsButton]);
 
+    // Character selector: three archetypes with persistent unlocks.
+    const selectorW = Math.min(layout.width - layout.margin * 2, 560);
+    const charW =
+      (selectorW - layout.characterGap * (charactersData.length - 1)) / charactersData.length;
+    const selectorStartX =
+      cx - (charW * charactersData.length + layout.characterGap * (charactersData.length - 1)) / 2 +
+      charW / 2;
+    for (let i = 0; i < charactersData.length; i += 1) {
+      const button = this.createCharacterButton(
+        selectorStartX + i * (charW + layout.characterGap),
+        layout.characterY,
+        charW,
+        layout.characterH,
+        charactersData[i],
+      );
+      this.container.add(button);
+    }
+
     const shopSpanW =
       layout.cols === 1
         ? layout.cardW
@@ -477,6 +505,88 @@ export class MenuScene extends Phaser.Scene {
       animateStaggeredEntrance(this, [playButton], 0, 40, 0, 180, 0.96);
       animateStaggeredEntrance(this, cardContainers, 30, 35, 0, 180, 0.96);
     }
+  }
+
+  private createCharacterButton(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    character: CharacterConfig,
+  ): Phaser.GameObjects.Container {
+    const save = this.saveSystem!;
+    const unlocked = save.isCharacterUnlocked(character.id);
+    const selected = save.getSelectedCharacter() === character.id;
+    const accent = parseHexColor(character.tintColor);
+    const container = this.add.container(x, y);
+    const surface = this.add.graphics();
+    const dpr = getRenderDpr();
+
+    const paint = (hovered: boolean): void => {
+      drawCraftedSurface(surface, 0, 0, width, height, {
+        fillColor: selected ? UI_THEME.raisedBg : UI_THEME.cardBg,
+        strokeColor: selected ? accent : hovered && unlocked ? UI_THEME.bronze : UI_THEME.textPrimaryNum,
+        strokeAlpha: selected ? 0.9 : hovered && unlocked ? 0.5 : 0.12,
+        strokeWidth: selected ? 1.6 : 1,
+        radius: 9,
+        topHighlightAlpha: selected ? 0.14 : 0.05,
+      });
+      surface.fillStyle(accent, unlocked ? (selected ? 0.95 : 0.6) : 0.28);
+      surface.fillRoundedRect(-width / 2 + 1, -height / 2 + 8, 3, height - 16, 2);
+    };
+    paint(false);
+
+    const name = this.add
+      .text(0, unlocked ? -5 : -6, character.name, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: width < 130 ? '10px' : '11px',
+        fontStyle: selected ? '700' : '600',
+        color: unlocked ? UI_THEME.textPrimary : UI_THEME.textMuted,
+        align: 'center',
+        wordWrap: { width: width - 12 },
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const statusLabel = !unlocked
+      ? character.unlock.kind === 'coinsOrEra'
+        ? `${character.unlock.cost ?? 300} monedas`
+        : 'Jefe final / Oleada 3'
+      : selected
+        ? 'SELECCIONADO'
+        : 'Toca para elegir';
+    const status = this.add
+      .text(0, height / 2 - 9, statusLabel, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '8px',
+        fontStyle: '600',
+        color: selected ? character.tintColor : unlocked ? UI_THEME.textSecondary : UI_THEME.bronzeHex,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const hit = this.add.zone(0, 0, width, height).setInteractive({ useHandCursor: unlocked });
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => paint(true));
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => paint(false));
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      this.audioSystem?.unlock();
+      if (save.setSelectedCharacter(character.id)) {
+        this.audioSystem?.playGemPickup();
+        this.rebuildLayout();
+        return;
+      }
+      if (
+        character.unlock.kind === 'coinsOrEra' &&
+        save.unlockCharacterWithCoins(character.id, character.unlock.cost ?? 300) &&
+        save.setSelectedCharacter(character.id)
+      ) {
+        this.audioSystem?.playLevelUp();
+        this.rebuildLayout();
+      }
+    });
+
+    container.add([surface, name, status, hit]);
+    return container;
   }
 
   private createDesktopShopCard(

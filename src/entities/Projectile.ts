@@ -19,6 +19,8 @@ export class Projectile implements SpatialEntity {
   public vy = 0;
   public damage = 0;
   public pierceLeft = 1;
+  /** Rebote Sísmico: one obstacle/border bounce before breaking. */
+  public bouncesLeft = 0;
   public color = '#fde047';
 
   private readonly sprite: Phaser.GameObjects.Sprite;
@@ -49,6 +51,7 @@ export class Projectile implements SpatialEntity {
     this.vy = dirY * config.projectileSpeed;
     this.damage = config.damage;
     this.pierceLeft = config.pierce + bonusPierce;
+    this.bouncesLeft = 0;
     this.color = config.color;
     this.remainingLifetimeMs = config.lifetimeMs;
     this.hitEnemyIds.clear();
@@ -89,6 +92,24 @@ export class Projectile implements SpatialEntity {
     this.hitPropIds.add(propId);
   }
 
+  /** Reflects the projectile on one axis and nudges it clear of the surface. */
+  public bounce(axis: 'x' | 'y' | 'both', step = 0): void {
+    const speed = Math.hypot(this.vx, this.vy);
+    if (axis !== 'y') {
+      this.dirX *= -1;
+    }
+    if (axis !== 'x') {
+      this.dirY *= -1;
+    }
+    this.vx = this.dirX * speed;
+    this.vy = this.dirY * speed;
+    this.x += this.dirX * step;
+    this.y += this.dirY * step;
+    this.sprite
+      .setPosition(this.x, this.y)
+      .setRotation(Math.atan2(this.dirY, this.dirX));
+  }
+
   /** Integrates projectile movement; returns false when lifetime expires. */
   public update(dtSeconds: number, dtMs: number): boolean {
     if (!this.active) {
@@ -111,6 +132,7 @@ export class Projectile implements SpatialEntity {
   /** Hides and resets the projectile when returning to the pool. */
   public deactivate(): void {
     this.active = false;
+    this.bouncesLeft = 0;
     this.remainingLifetimeMs = 0;
     this.hitEnemyIds.clear();
     this.hitPropIds.clear();

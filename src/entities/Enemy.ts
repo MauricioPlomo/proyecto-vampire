@@ -8,6 +8,8 @@ const MAX_KNOCKBACK_SPEED = 280;
 const KNOCKBACK_DECAY_RATE = 14;
 /** Visual-only size boost so 1920x1080 monitors still read enemies clearly. */
 const ENEMY_VISUAL_SCALE = 1.18;
+/** Mid-era elites are 1.35x larger than their base archetype. */
+const MINI_BOSS_SCALE = 1.35;
 const HIT_SQUASH_MS = 110;
 
 export type ChaseMode = 'direct' | 'intercept' | 'flank_left' | 'flank_right';
@@ -28,6 +30,7 @@ export class Enemy implements SpatialEntity {
   public name = '';
   public archetype: EnemyArchetype = 'chaser';
   public isBoss = false;
+  public isMiniBoss = false;
   public isFinalBoss = false;
   public isEventEnemy = false;
   public configRef?: EnemyConfig;
@@ -53,6 +56,8 @@ export class Enemy implements SpatialEntity {
   private readonly rim: Phaser.GameObjects.Sprite;
   private readonly outline: Phaser.GameObjects.Sprite;
   private readonly shadow: Phaser.GameObjects.Ellipse;
+  private miniCrown?: Phaser.GameObjects.Graphics;
+  private miniAura?: Phaser.GameObjects.Arc;
   private baseSize = 26;
   private rimAlpha = 0.42;
   private rimTint = 0xf2ece1;
@@ -118,13 +123,15 @@ export class Enemy implements SpatialEntity {
     this.typeId = config.id;
     this.name = config.name;
     this.archetype = config.archetype ?? 'chaser';
-    this.isBoss = Boolean(config.isBoss || this.archetype === 'boss');
+    this.isMiniBoss = Boolean(config.isMiniBoss);
+    this.isBoss = Boolean(config.isBoss);
     this.isFinalBoss = isFinalBoss;
     this.isEventEnemy = false;
     this.configRef = config;
 
-    this.radius = config.radius;
-    this.baseSize = config.size * ENEMY_VISUAL_SCALE;
+    const eliteScale = this.isMiniBoss ? MINI_BOSS_SCALE : 1;
+    this.radius = config.radius * eliteScale;
+    this.baseSize = config.size * ENEMY_VISUAL_SCALE * eliteScale;
     this.speed = config.speed * speedScale;
     const scaledHp = Math.max(1, Math.round(config.maxHp * hpScale));
     this.hp = scaledHp;
@@ -171,12 +178,13 @@ export class Enemy implements SpatialEntity {
     this.telegraphScale = 1;
     this.lastDisplayWidth = -1;
     this.lastDisplayHeight = -1;
-    this.rimTint = this.isBoss ? 0xf0c56a : 0xf2ece1;
-    this.rimAlpha = this.isBoss ? 0.5 : 0.4;
+    this.rimTint = this.isMiniBoss ? 0xa855f7 : this.isBoss ? 0xf0c56a : 0xf2ece1;
+    this.rimAlpha = this.isMiniBoss ? 0.72 : this.isBoss ? 0.5 : 0.4;
+    const eliteDepth = this.isBoss || this.isMiniBoss;
 
     this.sprite
       .setTexture(visual.textureKey)
-      .setDepth(this.isBoss ? 7 : 5)
+      .setDepth(eliteDepth ? 7 : 5)
       .setPosition(x, y)
       .setRotation(0)
       .setFlipX(false);
@@ -184,7 +192,7 @@ export class Enemy implements SpatialEntity {
       .setTexture(visual.textureKey)
       .setTintFill(0x070a12)
       .setAlpha(0.62)
-      .setDepth(this.isBoss ? 6.5 : 4.4)
+      .setDepth(eliteDepth ? 6.5 : 4.4)
       .setPosition(x, y)
       .setActive(true)
       .setVisible(true);
@@ -192,7 +200,7 @@ export class Enemy implements SpatialEntity {
       .setTexture(visual.textureKey)
       .setTintFill(this.rimTint)
       .setAlpha(this.rimAlpha)
-      .setDepth(this.isBoss ? 6.6 : 4.6)
+      .setDepth(eliteDepth ? 6.6 : 4.6)
       .setPosition(x, y)
       .setActive(true)
       .setVisible(true);
@@ -204,6 +212,7 @@ export class Enemy implements SpatialEntity {
       .setVisible(true);
     this.applyDisplaySize();
     this.applyBaseTint();
+    this.syncMiniBossVisual();
     this.sprite.setActive(true).setVisible(true);
   }
 
@@ -367,6 +376,55 @@ export class Enemy implements SpatialEntity {
       .setFlipX(this.facing < 0)
       .setRotation(lean);
     this.shadow.setPosition(this.x, this.y + this.baseSize * 0.42);
+
+    if (this.isMiniBoss && this.miniCrown && this.miniAura) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.idleMs / 260);
+      this.miniCrown.setPosition(this.x, spriteY);
+      this.miniAura
+        .setPosition(this.x, this.y + this.baseSize * 0.06)
+        .setAlpha(0.55 + pulse * 0.3)
+        .setScale(0.96 + pulse * 0.08);
+    }
+  }
+
+  /** Lazily builds the violet crown and aura only for mid-era elites. */
+  private syncMiniBossVisual(): void {
+    if (!this.isMiniBoss) {
+      this.miniCrown?.setVisible(false).setActive(false);
+      this.miniAura?.setVisible(false).setActive(false);
+      return;
+    }
+
+    if (!this.miniAura) {
+      this.miniAura = this.sprite.scene.add
+        .circle(this.x, this.y, 1, 0xa855f7, 0.14)
+        .setStrokeStyle(2, 0xd8b4fe, 0.55)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(6.3);
+    }
+    if (!this.miniCrown) {
+      this.miniCrown = this.sprite.scene.add.graphics().setDepth(7.2);
+    }
+
+    const s = this.baseSize;
+    this.miniAura
+      .setRadius(s * 0.62)
+      .setPosition(this.x, this.y + this.baseSize * 0.06)
+      .setVisible(true)
+      .setActive(true);
+
+    const crown = this.miniCrown;
+    crown.clear();
+    crown.fillStyle(0xa855f7, 0.95);
+    crown.fillTriangle(-s * 0.3, -s * 0.5, -s * 0.17, -s * 0.76, -s * 0.04, -s * 0.5);
+    crown.fillTriangle(-s * 0.12, -s * 0.52, 0, -s * 0.82, s * 0.12, -s * 0.52);
+    crown.fillTriangle(s * 0.04, -s * 0.5, s * 0.17, -s * 0.76, s * 0.3, -s * 0.5);
+    crown.lineStyle(1.5, 0xf5d0fe, 0.85);
+    crown.strokeTriangle(-s * 0.3, -s * 0.5, -s * 0.17, -s * 0.76, -s * 0.04, -s * 0.5);
+    crown.strokeTriangle(-s * 0.12, -s * 0.52, 0, -s * 0.82, s * 0.12, -s * 0.52);
+    crown.strokeTriangle(s * 0.04, -s * 0.5, s * 0.17, -s * 0.76, s * 0.3, -s * 0.5);
+    crown.setPosition(this.x, this.y);
+    crown.setVisible(true).setActive(true);
   }
 
   /** Applies damage and triggers a brief hit flash; returns true if killed. */
@@ -408,6 +466,7 @@ export class Enemy implements SpatialEntity {
   public deactivate(): void {
     this.active = false;
     this.isBoss = false;
+    this.isMiniBoss = false;
     this.isFinalBoss = false;
     this.isEventEnemy = false;
     this.usesCustomSprite = false;
@@ -437,6 +496,8 @@ export class Enemy implements SpatialEntity {
     this.outline.setActive(false).setVisible(false);
     this.rim.setActive(false).setVisible(false);
     this.shadow.setActive(false).setVisible(false);
+    this.miniCrown?.setActive(false).setVisible(false);
+    this.miniAura?.setActive(false).setVisible(false);
   }
 
   public destroy(): void {
@@ -444,6 +505,8 @@ export class Enemy implements SpatialEntity {
     this.outline.destroy();
     this.rim.destroy();
     this.shadow.destroy();
+    this.miniCrown?.destroy();
+    this.miniAura?.destroy();
   }
 
   /** Applies base size, telegraph emphasis and per-frame stride deformation. */

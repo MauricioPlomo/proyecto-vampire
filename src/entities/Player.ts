@@ -56,6 +56,8 @@ export class Player {
   private hitFlashRemainingMs = 0;
   private invulnerabilityRemainingMs = 0;
   private transforming = false;
+  private characterTint: number | null = null;
+  private characterAura?: Phaser.GameObjects.Arc;
 
   constructor(
     scene: Phaser.Scene,
@@ -272,9 +274,7 @@ export class Player {
       if (this.hitFlashRemainingMs <= 0) {
         this.hitFlashRemainingMs = 0;
         this.sprite.clearTint();
-        if (!this.usesCustomSprite) {
-          this.sprite.setTint(this.baseTint);
-        }
+        this.sprite.setTint(this.characterTint ?? this.baseTint);
       }
     }
   }
@@ -292,6 +292,7 @@ export class Player {
     this.frenzyAura.setPosition(x, y + this.bobOffsetY);
     this.frenzyBarBg.setPosition(x, y + this.frenzyBarOffsetY);
     this.frenzyBarFill.setPosition(x - this.hpBarWidth / 2, y + this.frenzyBarOffsetY);
+    this.characterAura?.setPosition(x, y + this.bobOffsetY);
   }
 
   /** Tiny recoil pulse whenever an automatic weapon fires. */
@@ -464,11 +465,30 @@ export class Player {
     this.lastDisplayHeight = this.spriteSize;
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
       this.sprite.clearTint();
-      if (!this.usesCustomSprite) {
-        this.sprite.setTint(this.baseTint);
-      }
+      this.sprite.setTint(this.characterTint ?? this.baseTint);
     }
     return changed;
+  }
+
+  /** Tints the hero, rim and aura with the selected archetype's colors. */
+  public applyCharacterStyle(tint: number, auraColor = tint): void {
+    this.characterTint = tint;
+    this.rim.setTintFill(tint).setAlpha(0.55);
+    if (!this.characterAura) {
+      this.characterAura = this.sprite.scene.add
+        .circle(this.x, this.y, this.spriteSize * 0.58, auraColor, 0.12)
+        .setStrokeStyle(1.5, auraColor, 0.35)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(9.2);
+    }
+    this.characterAura
+      .setRadius(this.spriteSize * 0.58)
+      .setFillStyle(auraColor, 0.12)
+      .setStrokeStyle(1.5, auraColor, 0.35);
+    if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
+      this.sprite.clearTint();
+      this.sprite.setTint(tint);
+    }
   }
 
   /** Applies the per-frame stride deformation without redundant transform writes. */
@@ -496,5 +516,6 @@ export class Player {
     this.frenzyAura.destroy();
     this.frenzyBarBg.destroy();
     this.frenzyBarFill.destroy();
+    this.characterAura?.destroy();
   }
 }

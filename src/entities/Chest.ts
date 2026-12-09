@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
-import type { GameConfig, SpatialEntity } from '../core/types';
+import type { ChestKind, GameConfig, SpatialEntity } from '../core/types';
 
 /**
  * Pooled golden boss chest dropped when an Era Boss is defeated.
@@ -11,7 +11,7 @@ export class Chest implements SpatialEntity {
   public y = 0;
   public radius = 18;
   public active = false;
-  public isFinalBossChest = false;
+  public kind: ChestKind = 'gold';
 
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly haloRing: Phaser.GameObjects.Arc;
@@ -43,17 +43,24 @@ export class Chest implements SpatialEntity {
     this.sprite.setActive(false).setVisible(false).setDepth(6);
   }
 
-  public spawn(x: number, y: number, isFinalBossChest = false): void {
+  public spawn(x: number, y: number, kind: ChestKind = 'gold'): void {
     this.x = x;
     this.y = y;
-    this.isFinalBossChest = isFinalBossChest;
+    this.kind = kind;
     this.pulsePhase = 0;
     this.active = true;
+
+    const isArcane = kind === 'arcane';
+    const isFinal = kind === 'final';
+    const ringColor = isArcane ? 0xa855f7 : isFinal ? 0xfde047 : 0xfef08a;
+    const ringFill = isArcane ? 0xa855f7 : this.baseTint;
 
     this.haloRing
       .setPosition(x, y)
       .setScale(1)
       .setAlpha(0.85)
+      .setFillStyle(ringFill, isArcane ? 0.2 : 0.16)
+      .setStrokeStyle(2.5, ringColor, 0.9)
       .setActive(true)
       .setVisible(true);
 
@@ -61,7 +68,11 @@ export class Chest implements SpatialEntity {
       .setPosition(x, y)
       .setDisplaySize(this.baseSize, this.baseSize)
       .clearTint();
-    if (!this.usesCustomSprite) {
+    if (isArcane) {
+      this.sprite.setTint(0xa855f7);
+    } else if (isFinal) {
+      this.sprite.setTint(0xfde047);
+    } else if (!this.usesCustomSprite) {
       this.sprite.setTint(this.baseTint);
     }
     this.sprite.setActive(true).setVisible(true);
@@ -83,7 +94,7 @@ export class Chest implements SpatialEntity {
 
   public deactivate(): void {
     this.active = false;
-    this.isFinalBossChest = false;
+    this.kind = 'gold';
     this.haloRing.setActive(false).setVisible(false);
     this.sprite.setActive(false).setVisible(false);
   }

@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
 import {
+  charactersData,
   enemiesConfig,
   erasData,
   fusionsData,
   gameConfig,
   metaUpgradesData,
+  parseHexColor,
   pickupsData,
   weaponsConfig,
 } from '../config';
@@ -16,6 +18,7 @@ import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
 import type {
   ActiveBossSnapshot,
+  CharacterConfig,
   EraConfig,
   GameConfig,
   GameOverSummary,
@@ -98,6 +101,7 @@ export class GameScene extends Phaser.Scene {
   private audioSystem?: AudioSystem;
   private fusedWeaponNames: string[] = [];
   private saveSystem?: SaveSystem;
+  private characterConfig?: CharacterConfig;
   private gameState?: GameState;
   private runEnded = false;
   private isDying = false;
@@ -169,6 +173,7 @@ export class GameScene extends Phaser.Scene {
     this.floatingTextSystem = undefined;
     this.fxSystem = undefined;
     this.fusedWeaponNames = [];
+    this.characterConfig = undefined;
     this.runEnded = false;
     this.isDying = false;
     this.deathElapsedMs = 0;
@@ -199,10 +204,13 @@ export class GameScene extends Phaser.Scene {
     }
 
     const metaBonuses = this.saveSystem.computeRunBonuses(metaUpgradesData.upgrades);
+    const selectedCharacterId = this.saveSystem.getSelectedCharacter();
+    this.characterConfig =
+      charactersData.find((entry) => entry.id === selectedCharacterId) ?? charactersData[0];
     const firstEra = erasData.eras[0];
     const existingState = this.registry.get(REGISTRY_KEYS.GAME_STATE) as GameState | undefined;
     if (existingState) {
-      existingState.reset(metaBonuses);
+      existingState.reset(metaBonuses, this.characterConfig);
       this.gameState = existingState;
     } else {
       this.gameState = new GameState(
@@ -212,6 +220,7 @@ export class GameScene extends Phaser.Scene {
         firstEra?.name ?? 'Era de Piedra',
         gameConfig.balance,
         metaBonuses,
+        this.characterConfig,
       );
       this.registry.set(REGISTRY_KEYS.GAME_STATE, this.gameState);
     }
@@ -238,6 +247,7 @@ export class GameScene extends Phaser.Scene {
     this.obstacleSystem = new ObstacleSystem(this, firstEra);
     this.player = new Player(this, gameConfig.player, firstEra.playerSpritePath);
     this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
+    this.applyCharacterStyle();
     this.activeEraSpritePath = firstEra.playerSpritePath;
     this.inputSystem = new InputSystem(this);
     this.floatingTextSystem = new FloatingTextSystem(
@@ -348,11 +358,11 @@ export class GameScene extends Phaser.Scene {
         this.saveSystem?.addCoins(grantedCoins);
         this.audioSystem?.playCoinPickup();
       },
-      onChestOpened: (isFinalBossChest) => {
+      onChestOpened: (kind) => {
         this.player?.grantInvulnerability(1200);
         this.inputSystem?.resetInputs();
         this.audioSystem?.playChestOpen();
-        this.game.events.emit(GAME_EVENTS.CHEST_OPENED, isFinalBossChest);
+        this.game.events.emit(GAME_EVENTS.CHEST_OPENED, kind);
       },
       onWorldPickupCollected: ({ effect, color, x, y, coinsGranted, healedHp, overflowXp }) => {
         if (coinsGranted > 0) {
@@ -395,8 +405,16 @@ export class GameScene extends Phaser.Scene {
       gameState: this.gameState,
       onEnemyKilled: (enemy) => {
         this.pickupSystem?.spawnGem(enemy.x, enemy.y, enemy.xpValue);
-        if (enemy.isBoss) {
-          this.pickupSystem?.spawnChest(enemy.x, enemy.y, enemy.isFinalBoss);
+        if (enemy.isMiniBoss) {
+          this.pickupSystem?.spawnChest(enemy.x, enemy.y, 'arcane');
+          this.audioSystem?.playBossDefeat();
+          this.shakeCamera(280, 0.008);
+        } else if (enemy.isBoss) {
+          this.pickupSystem?.spawnChest(
+            enemy.x,
+            enemy.y,
+            enemy.isFinalBoss ? 'final' : 'gold',
+          );
           this.audioSystem?.playBossDefeat();
         } else if (Math.random() < pickupsData.enemyDropChance) {
           this.pickupSystem?.spawnRandomWorldPickup(enemy.x, enemy.y);
@@ -477,6 +495,8 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.game.events.on(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
+    this.game.events.on(GAME_EVENTS.MINI_BOSS_SPAWNED, this.onMiniBossSpawnedFeedback, this);
+    this.game.events.on(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.on(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
     this.game.events.on(GAME_EVENTS.CLAIM_VICTORY, this.onClaimVictory, this);
     this.game.events.on(GAME_EVENTS.START_ENDLESS, this.onStartEndless, this);
@@ -762,7 +782,8 @@ export class GameScene extends Phaser.Scene {
     const dropCount = Math.max(1, enemy.configRef?.coinDropCount ?? 1);
     for (let i = 0; i < dropCount; i += 1) {
       const angle = (Math.PI * 2 * i) / dropCount + Math.random() * 0.45;
-      const dist = enemy.isBoss ? 14 + Math.random() * 26 : 6 + Math.random() * 10;
+      const dist =
+        enemy.isBoss || enemy.isMiniBoss ? 14 + Math.random() * 26 : 6 + Math.random() * 10;
       this.pickupSystem?.spawnCoin(
         enemy.x + Math.cos(angle) * dist,
         enemy.y + Math.sin(angle) * dist,
@@ -897,7 +918,7 @@ export class GameScene extends Phaser.Scene {
     this.pickupSystem.spawnChest(
       this.player.x + Math.cos(angle) * 84,
       this.player.y + Math.sin(angle) * 84,
-      false,
+      'gold',
     );
   }
 
@@ -942,12 +963,38 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+    if ((this.gameState?.currentEraIndex ?? 0) >= 1) {
+      this.saveSystem?.unlockCharacter('primitive_berserker');
+    }
     const cinematic = era ? this.startEraEvolution(era) : false;
     if (!cinematic) {
       this.shakeCamera(300, 0.0065);
       this.audioSystem?.playEraChange();
+      this.applyCharacterStyle();
     }
     this.checkWeaponFusions();
+  }
+
+  /** Applies the archetype tint over the current era sprite. */
+  private applyCharacterStyle(): void {
+    if (!this.player || !this.characterConfig) {
+      return;
+    }
+    this.player.applyCharacterStyle(
+      parseHexColor(this.characterConfig.tintColor),
+      parseHexColor(this.characterConfig.auraColor),
+    );
+  }
+
+  private onMiniBossSpawnedFeedback(): void {
+    this.shakeCamera(320, 0.006);
+    this.audioSystem?.playBossSpawn();
+  }
+
+  private onEndlessWaveStarted(payload: { wave: number }): void {
+    if (payload.wave >= 3) {
+      this.saveSystem?.unlockCharacter('technomancer');
+    }
   }
 
   private onUltimateRequested(): void {
@@ -1115,6 +1162,7 @@ export class GameScene extends Phaser.Scene {
     const { x, y } = this.player;
     this.player.applyEraSprite(this.evolutionEra.playerSpritePath);
     this.player.setTransforming(false);
+    this.applyCharacterStyle();
 
     this.fxSystem?.burst(x, y, 40, 0xffe9a8, {
       speedMin: 140,
@@ -1239,6 +1287,8 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.game.events.off(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
+    this.game.events.off(GAME_EVENTS.MINI_BOSS_SPAWNED, this.onMiniBossSpawnedFeedback, this);
+    this.game.events.off(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.off(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
     this.game.events.off(GAME_EVENTS.CLAIM_VICTORY, this.onClaimVictory, this);
     this.game.events.off(GAME_EVENTS.START_ENDLESS, this.onStartEndless, this);

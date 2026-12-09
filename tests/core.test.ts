@@ -32,7 +32,7 @@ import {
   getBossAdjustedSpawnInterval,
 } from '../src/core/waveScaling';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
-import { erasData, gameConfig } from '../src/config';
+import { arcanasData, charactersData, erasData, gameConfig } from '../src/config';
 import { EraSystem } from '../src/systems/EraSystem';
 import {
   DEFAULT_USER_SETTINGS,
@@ -648,6 +648,7 @@ describe('era boss gate', () => {
         boss = { name: 'Jefe de era', isFinalBoss: false };
         return boss;
       }),
+      spawnMiniBoss: vi.fn(() => null),
       setEraWaveConfig: vi.fn(),
       setDifficultyScaling: vi.fn(),
     };
@@ -797,6 +798,179 @@ describe('Sobrecarga Temporal', () => {
     const reloaded = new SaveSystem(storage, 'endless-save');
     expect(reloaded.getBestEndlessWave()).toBe(10);
     expect(reloaded.hasChronoMasterEmblem()).toBe(true);
+  });
+});
+
+describe('Chronological Pacts', () => {
+  const arcana = (id: string) => {
+    const found = arcanasData.find((entry) => entry.id === id);
+    if (!found) {
+      throw new Error(`Missing arcana ${id}`);
+    }
+    return found;
+  };
+
+  it('applies Crystal Pact once and never duplicates it', () => {
+    const state = new GameState(100);
+
+    expect(state.applyArcana(arcana('crystal_pact'))).toBe(true);
+    expect(state.applyArcana(arcana('crystal_pact'))).toBe(false);
+    expect(state.statMultipliers.damage).toBeCloseTo(1.55);
+    expect(state.statMultipliers.fireRate).toBeCloseTo(1.55);
+    expect(state.maxHp).toBe(70);
+    expect(state.hp).toBe(70);
+  });
+
+  it('scales War Alchemy damage with every 200 coins earned', () => {
+    const state = new GameState(100);
+    state.addCoins(450);
+    state.applyArcana(arcana('war_alchemy'));
+
+    expect(state.getArcanaDamageMultiplier()).toBeCloseTo(1.3);
+    expect(state.getDamageMultiplier()).toBeCloseTo(1.3);
+  });
+
+  it('arms Vital Overload only after a full heal', () => {
+    const state = new GameState(100);
+    state.applyArcana(arcana('vital_overload'));
+    state.hp = 80;
+
+    state.heal(10);
+    expect(state.consumeVitalNova()).toBe(false);
+
+    state.heal(50);
+    expect(state.hp).toBe(state.maxHp);
+    expect(state.consumeVitalNova()).toBe(true);
+    expect(state.consumeVitalNova()).toBe(false);
+  });
+
+  it('slows nearby enemies while gem magnetism is active', () => {
+    const state = new GameState(100);
+    state.applyArcana(arcana('gravitational_magnet'));
+    state.noteGemAttraction();
+
+    expect(state.getMagnetSlowMultiplier(0, 0, 120, 0)).toBeCloseTo(0.6);
+    expect(state.getMagnetSlowMultiplier(0, 0, 400, 0)).toBe(1);
+
+    state.updateBuffs(200);
+    expect(state.getMagnetSlowMultiplier(0, 0, 120, 0)).toBe(1);
+  });
+});
+
+describe('character archetypes', () => {
+  const character = (id: string) => {
+    const found = charactersData.find((entry) => entry.id === id);
+    if (!found) {
+      throw new Error(`Missing character ${id}`);
+    }
+    return found;
+  };
+
+  it('applies the Berserker weapon, damage, health and range modifiers', () => {
+    const state = new GameState(
+      100,
+      'stone',
+      'stone',
+      'Era de Piedra',
+      {},
+      undefined,
+      character('primitive_berserker'),
+    );
+
+    expect(state.unlockedWeapons).toEqual(['orbit_stone']);
+    expect(state.maxHp).toBe(120);
+    expect(state.hp).toBe(120);
+    expect(state.statMultipliers.damage).toBeCloseTo(1.35);
+    expect(state.projectileRangeMultiplier).toBeCloseTo(0.8);
+  });
+
+  it('applies the Technomancer cadence, pierce, ulti and health modifiers', () => {
+    const state = new GameState(
+      100,
+      'stone',
+      'stone',
+      'Era de Piedra',
+      {},
+      undefined,
+      character('technomancer'),
+    );
+
+    expect(state.maxHp).toBe(75);
+    expect(state.statMultipliers.fireRate).toBeCloseTo(1.25);
+    expect(state.bonusPierce).toBe(1);
+    expect(state.ultimateChargeMultiplier).toBeCloseTo(1.25);
+    state.addUltimateCharge(10);
+    expect(state.ultimateCharge).toBeCloseTo(12.5);
+  });
+
+  it('recomputes base stats when resetting into another archetype', () => {
+    const state = new GameState(
+      100,
+      'stone',
+      'stone',
+      'Era de Piedra',
+      {},
+      undefined,
+      character('primitive_berserker'),
+    );
+
+    state.reset(undefined, character('technomancer'));
+
+    expect(state.maxHp).toBe(75);
+    expect(state.hp).toBe(75);
+    expect(state.statMultipliers.damage).toBe(1);
+    expect(state.unlockedWeapons).toEqual(['stone']);
+    expect(state.bonusPierce).toBe(1);
+  });
+});
+
+describe('character unlocks', () => {
+  it('starts with the Time Traveler and buys the Berserker for 300 coins', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'character-save');
+
+    expect(save.getSelectedCharacter()).toBe('time_traveler');
+    expect(save.isCharacterUnlocked('time_traveler')).toBe(true);
+    expect(save.isCharacterUnlocked('primitive_berserker')).toBe(false);
+    expect(save.setSelectedCharacter('primitive_berserker')).toBe(false);
+    expect(save.unlockCharacterWithCoins('primitive_berserker', 300)).toBe(false);
+
+    save.addCoins(300);
+    expect(save.unlockCharacterWithCoins('primitive_berserker', 300)).toBe(true);
+    expect(save.getCoins()).toBe(0);
+    expect(save.setSelectedCharacter('primitive_berserker')).toBe(true);
+
+    const reloaded = new SaveSystem(storage, 'character-save');
+    expect(reloaded.getSelectedCharacter()).toBe('primitive_berserker');
+    expect(reloaded.isCharacterUnlocked('primitive_berserker')).toBe(true);
+  });
+
+  it('unlocks the Berserker on reaching the Medieval era', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'era-unlock');
+
+    save.submitRun({ kills: 0, level: 1, survivedMs: 1000, eraIndex: 1, victory: false });
+
+    expect(save.isCharacterUnlocked('primitive_berserker')).toBe(true);
+    expect(save.isCharacterUnlocked('technomancer')).toBe(false);
+  });
+
+  it('unlocks the Technomancer with a final victory or Overload wave 3', () => {
+    const victoryStorage = createMemoryStorage();
+    const victorySave = new SaveSystem(victoryStorage, 'victory-unlock');
+    victorySave.submitRun({
+      kills: 0,
+      level: 1,
+      survivedMs: 1000,
+      eraIndex: 2,
+      victory: true,
+    });
+    expect(victorySave.isCharacterUnlocked('technomancer')).toBe(true);
+
+    const waveStorage = createMemoryStorage();
+    const waveSave = new SaveSystem(waveStorage, 'wave-unlock');
+    waveSave.recordEndlessWave(3);
+    expect(waveSave.isCharacterUnlocked('technomancer')).toBe(true);
   });
 });
 

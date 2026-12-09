@@ -22,6 +22,7 @@
       "playerSpritePath": "public/assets/entities/player_stone.png",
       "enemyIds": ["stone_crawler", "stone_brute", "stone_slinger", "stone_ram"],
       "bossId": "boss_stone",
+      "miniBossId": "mini_stone",
       "unlockWeaponIds": [],
       "spawnIntervalMs": 800,
       "enemiesPerSpawn": 2
@@ -46,6 +47,7 @@
       "playerSpritePath": "public/assets/entities/player_medieval.png",
       "enemyIds": ["medieval_imp", "medieval_knight", "medieval_crossbowman", "medieval_lancer"],
       "bossId": "boss_medieval",
+      "miniBossId": "mini_medieval",
       "unlockWeaponIds": ["crossbow", "aura_medieval"],
       "spawnIntervalMs": 680,
       "enemiesPerSpawn": 3
@@ -70,6 +72,7 @@
       "playerSpritePath": "public/assets/entities/player_future.png",
       "enemyIds": ["future_drone", "future_titan", "future_sniper", "future_striker"],
       "bossId": "boss_future",
+      "miniBossId": "mini_future",
       "unlockWeaponIds": ["laser", "chain_future"],
       "spawnIntervalMs": 560,
       "enemiesPerSpawn": 4

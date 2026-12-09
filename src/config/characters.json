@@ -1,0 +1,41 @@
+[
+  {
+    "id": "time_traveler",
+    "name": "Viajero Cronológico",
+    "description": "Equilibrado. Empieza con Piedra Arrojadiza.",
+    "startingWeaponId": "stone",
+    "tintColor": "#8ff5ea",
+    "auraColor": "#4fd1c5",
+    "modifiers": {},
+    "unlock": { "kind": "default" }
+  },
+  {
+    "id": "primitive_berserker",
+    "name": "Berserker Primitivo",
+    "description": "Piedras Orbitales, +35% Daño, +20% Vida y -20% Alcance de proyectil.",
+    "startingWeaponId": "orbit_stone",
+    "tintColor": "#fb923c",
+    "auraColor": "#dc2626",
+    "modifiers": {
+      "damage": 0.35,
+      "maxHp": 0.2,
+      "projectileRange": -0.2
+    },
+    "unlock": { "kind": "coinsOrEra", "cost": 300, "eraIndex": 1 }
+  },
+  {
+    "id": "technomancer",
+    "name": "Tecnomante",
+    "description": "Cadencia +25%, +1 Perforación, +25% Carga de Ulti y -25% Vida Máxima.",
+    "startingWeaponId": "stone",
+    "tintColor": "#c084fc",
+    "auraColor": "#22d3ee",
+    "modifiers": {
+      "fireRate": 0.25,
+      "pierce": 1,
+      "ultimateCharge": 0.25,
+      "maxHp": -0.25
+    },
+    "unlock": { "kind": "achievement", "victory": true, "endlessWave": 3 }
+  }
+]

@@ -266,7 +266,7 @@ export class WaveSystem {
         continue;
       }
 
-      if (!enemy.isBoss) {
+      if (!enemy.isBoss && !enemy.isMiniBoss) {
         this.enemyPool.releaseAt(i);
         continue;
       }
@@ -357,6 +357,39 @@ export class WaveSystem {
       Math.min(1.35, this.speedScale),
       isFinalBoss,
     );
+    return enemy;
+  }
+
+  /** Spawns a mid-era elite; refuses if another mini-boss is already alive. */
+  public spawnMiniBoss(
+    enemyId: string,
+    camera: Phaser.Cameras.Scene2D.Camera,
+  ): Enemy | null {
+    const config = this.enemiesRegistry[enemyId];
+    if (!config || !config.isMiniBoss) {
+      return null;
+    }
+
+    const active = this.enemyPool.active;
+    for (let i = 0; i < active.length; i += 1) {
+      if (active[i].active && active[i].isMiniBoss) {
+        return null;
+      }
+    }
+
+    const enemy = this.enemyPool.acquire();
+    if (!enemy) {
+      return null;
+    }
+
+    const marginScale = this.getZoomMarginScale(camera);
+    const pos = this.findFreeSpawnPoint(
+      camera,
+      (this.waveConfig.spawnMarginPx + 40) * marginScale,
+      Math.floor(Math.random() * 4),
+      config.radius * 1.35,
+    );
+    enemy.spawn(pos.x, pos.y, config, this.hpScale, this.speedScale, false);
     return enemy;
   }
 

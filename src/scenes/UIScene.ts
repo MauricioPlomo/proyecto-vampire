@@ -1,10 +1,19 @@
 import Phaser from 'phaser';
-import { gameConfig, parseHexColor, resolveSpriteVisual, upgradesData, weaponsConfig } from '../config';
+import {
+  arcanasData,
+  gameConfig,
+  parseHexColor,
+  resolveSpriteVisual,
+  upgradesData,
+  weaponsConfig,
+} from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import type { GameState } from '../core/GameState';
 import { clamp, computeJoystickOutput } from '../core/math';
 import type {
   ActiveBossSnapshot,
+  ArcanaConfig,
+  ChestKind,
   EraConfig,
   RandomEventKind,
   RandomEventStartedPayload,
@@ -34,7 +43,7 @@ import {
   UI_THEME,
 } from '../ui/theme';
 
-type ActiveModal = 'none' | 'pause' | 'levelup' | 'chest' | 'victory';
+type ActiveModal = 'none' | 'pause' | 'levelup' | 'chest' | 'arcana' | 'victory';
 
 const MODAL_SAFETY_LOCK_MS = 400;
 const DAMAGE_FLASH_DURATION_MS = 240;
@@ -116,6 +125,7 @@ interface ChestSequenceState {
   burstTriggered: boolean;
   baseX: number;
   baseY: number;
+  kind: ChestKind;
 }
 
 interface PauseOptionVisual {
@@ -196,6 +206,11 @@ export class UIScene extends Phaser.Scene {
   private pauseOptions: PauseOptionVisual[] = [];
   private levelUpContainer?: Phaser.GameObjects.Container;
   private cardVisuals: LevelUpCardVisual[] = [];
+  private arcanaContainer?: Phaser.GameObjects.Container;
+  private arcanaChoices: ArcanaConfig[] = [];
+  private arcanaCardPaints: ((focused: boolean) => void)[] = [];
+  private arcanaFocusedIndex = 0;
+  private arcanaOrigin: 'start' | 'chest' = 'start';
   private chestSequence?: ChestSequenceState;
   private victoryContainer?: Phaser.GameObjects.Container;
 
@@ -246,6 +261,9 @@ export class UIScene extends Phaser.Scene {
     this.pendingChestTotal = 0;
     this.pendingFinalVictory = false;
     this.cardVisuals = [];
+    this.arcanaChoices = [];
+    this.arcanaCardPaints = [];
+    this.arcanaFocusedIndex = 0;
     this.chestSequence = undefined;
     this.victoryContainer = undefined;
     this.debugPanel = undefined;
@@ -277,6 +295,7 @@ export class UIScene extends Phaser.Scene {
     this.createUltimateButton();
     this.createPauseMenu();
     this.createLevelUpModalContainer();
+    this.createArcanaModalContainer();
 
     this.registry.set(REGISTRY_KEYS.VIRTUAL_JOYSTICK, this.joystickState);
 
@@ -294,6 +313,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.CHEST_OPENED, this.onChestOpened, this);
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
+    this.game.events.on(GAME_EVENTS.MINI_BOSS_SPAWNED, this.onMiniBossSpawned, this);
     this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.on(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
@@ -314,6 +334,10 @@ export class UIScene extends Phaser.Scene {
       );
     }
     this.syncDebugPanel();
+
+    // The first Pact is chosen right after pressing Play, before the era clock
+    // has meaningfully advanced, so every run opens with a build decision.
+    this.time.delayedCall(650, () => this.maybeOpenStartingArcana());
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
@@ -1380,6 +1404,10 @@ export class UIScene extends Phaser.Scene {
     this.levelUpContainer = this.add.container(0, 0).setDepth(310).setVisible(false);
   }
 
+  private createArcanaModalContainer(): void {
+    this.arcanaContainer = this.add.container(0, 0).setDepth(315).setVisible(false);
+  }
+
   private rebuildLevelUpModalLayout(): void {
     if (!this.levelUpContainer || this.currentUpgradeChoices.length === 0) {
       return;
@@ -1739,12 +1767,12 @@ export class UIScene extends Phaser.Scene {
     this.modalKeys.enter.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
     this.modalKeys.space.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
 
-    this.modalKeys.one.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(0));
-    this.modalKeys.two.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(1));
-    this.modalKeys.three.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(2));
-    this.modalKeys.numOne.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(0));
-    this.modalKeys.numTwo.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(1));
-    this.modalKeys.numThree.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onUpgradeKey(2));
+    this.modalKeys.one.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(0));
+    this.modalKeys.two.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(1));
+    this.modalKeys.three.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(2));
+    this.modalKeys.numOne.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(0));
+    this.modalKeys.numTwo.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(1));
+    this.modalKeys.numThree.on(Phaser.Input.Keyboard.Events.DOWN, () => this.onNumberKey(2));
   }
 
   private moveModalFocus(delta: number): void {
@@ -1754,6 +1782,10 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.activeModal === 'levelup') {
       this.moveLevelUpFocus(delta);
+      return;
+    }
+    if (this.activeModal === 'arcana') {
+      this.moveArcanaFocus(delta);
     }
   }
 
@@ -1789,6 +1821,18 @@ export class UIScene extends Phaser.Scene {
     }
     if (this.activeModal === 'levelup') {
       this.selectUpgrade(this.focusedCardIndex);
+      return;
+    }
+    if (this.activeModal === 'arcana') {
+      this.selectArcana(this.arcanaFocusedIndex);
+    }
+  }
+
+  private onNumberKey(index: number): void {
+    if (this.activeModal === 'arcana') {
+      this.selectArcana(index);
+    } else {
+      this.onUpgradeKey(index);
     }
   }
 
@@ -1928,6 +1972,16 @@ export class UIScene extends Phaser.Scene {
     }
     this.eraBannerText.setText(era.name);
     this.eraBannerText.setColor(era.accentColor);
+    this.eraBannerText.setAlpha(1).setVisible(true);
+    this.eraBannerTimerMs = 2600;
+  }
+
+  private onMiniBossSpawned(payload: { name: string }): void {
+    if (!this.eraBannerText) {
+      return;
+    }
+    this.eraBannerText.setText(`Mini-jefe: ${payload.name}`);
+    this.eraBannerText.setColor('#d8b4fe');
     this.eraBannerText.setAlpha(1).setVisible(true);
     this.eraBannerTimerMs = 2600;
   }
@@ -2117,6 +2171,8 @@ export class UIScene extends Phaser.Scene {
     this.pendingChestPicks = 0;
     this.pendingChestTotal = 0;
     this.pendingFinalVictory = false;
+    this.arcanaChoices = [];
+    this.destroyArcanaModalContents();
     this.destroyChestSequence();
     this.destroyVictoryModal();
     this.destroyLevelUpModalContents();
@@ -2140,17 +2196,24 @@ export class UIScene extends Phaser.Scene {
     this.openLevelUpModal(false);
   }
 
-  private onChestOpened(isFinalBossChest: boolean): void {
+  private onChestOpened(kind: ChestKind): void {
     if (this.isPlayerDying || this.activeModal === 'chest') {
+      return;
+    }
+    if (kind === 'arcane') {
+      this.pendingChestPicks = 0;
+      this.pendingChestTotal = 0;
+      this.pendingFinalVictory = false;
+      this.startChestSequence('arcane');
       return;
     }
     this.pendingChestPicks = 2;
     this.pendingChestTotal = 2;
-    this.pendingFinalVictory = Boolean(isFinalBossChest);
-    this.startChestSequence();
+    this.pendingFinalVictory = kind === 'final';
+    this.startChestSequence(kind);
   }
 
-  private startChestSequence(): void {
+  private startChestSequence(kind: ChestKind = 'gold'): void {
     this.activeModal = 'chest';
     this.pauseContainer?.setVisible(false);
     this.destroyLevelUpModalContents();
@@ -2172,28 +2235,29 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0, 0)
       .setInteractive();
 
+    const isArcane = kind === 'arcane';
     const heading = this.add
-      .text(cx, cy - 118, 'Reliquia de Era', {
+      .text(cx, cy - 118, isArcane ? 'Cofre Arcano' : 'Reliquia de Era', {
         fontFamily: UI_FONTS.DISPLAY,
         fontSize: width < 640 ? '21px' : '26px',
         fontStyle: '600',
-        color: UI_THEME.goldBrightHex,
+        color: isArcane ? '#d8b4fe' : UI_THEME.goldBrightHex,
         resolution: dpr,
       })
       .setOrigin(0.5);
 
     const haloGlow = this.add
-      .circle(cx, cy, 42, UI_THEME.gold, 0.24)
-      .setStrokeStyle(2.5, 0xfef08a, 0.78)
+      .circle(cx, cy, 42, isArcane ? 0x7c3aed : UI_THEME.gold, 0.24)
+      .setStrokeStyle(2.5, isArcane ? 0xd8b4fe : 0xfef08a, 0.78)
       .setBlendMode(Phaser.BlendModes.ADD);
 
     const flashBackdrop = this.add
-      .rectangle(0, 0, width, height, 0xfef08a, 0)
+      .rectangle(0, 0, width, height, isArcane ? 0xa855f7 : 0xfef08a, 0)
       .setOrigin(0, 0)
       .setBlendMode(Phaser.BlendModes.ADD);
 
     const flashRing = this.add
-      .circle(cx, cy, 32, 0xfef08a, 0.85)
+      .circle(cx, cy, 32, isArcane ? 0xc084fc : 0xfef08a, 0.85)
       .setStrokeStyle(4, 0xffffff, 0.96)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setVisible(false);
@@ -2206,7 +2270,9 @@ export class UIScene extends Phaser.Scene {
     const chestSprite = this.add
       .sprite(cx, cy, visual.textureKey)
       .setDisplaySize(44, 44);
-    if (!visual.isCustomSprite) {
+    if (isArcane) {
+      chestSprite.setTint(0xa855f7);
+    } else if (!visual.isCustomSprite) {
       chestSprite.setTint(parseHexColor(gameConfig.chest.color));
     }
 
@@ -2214,6 +2280,9 @@ export class UIScene extends Phaser.Scene {
 
     const { diamondKey, circleKey, squareKey } = gameConfig.textures;
     const sparkKeys = [diamondKey, circleKey, squareKey];
+    const sparkTints = isArcane
+      ? ([0xe9d5ff, 0xc084fc, 0xa855f7, 0xffffff] as const)
+      : CHEST_SPARK_TINTS;
     const sparks: ChestSequenceSpark[] = [];
     for (let i = 0; i < CHEST_SPARK_COUNT; i += 1) {
       const angle = (Math.PI * 2 * i) / CHEST_SPARK_COUNT + (Math.random() - 0.5) * 0.24;
@@ -2222,7 +2291,7 @@ export class UIScene extends Phaser.Scene {
       const sparkSprite = this.add
         .sprite(cx, cy, sparkKeys[i % sparkKeys.length])
         .setDisplaySize(baseSize, baseSize)
-        .setTint(CHEST_SPARK_TINTS[i % CHEST_SPARK_TINTS.length])
+        .setTint(sparkTints[i % sparkTints.length])
         .setBlendMode(Phaser.BlendModes.ADD)
         .setVisible(false);
       container.add(sparkSprite);
@@ -2249,6 +2318,7 @@ export class UIScene extends Phaser.Scene {
       burstTriggered: false,
       baseX: cx,
       baseY: cy,
+      kind,
     };
   }
 
@@ -2313,15 +2383,20 @@ export class UIScene extends Phaser.Scene {
     }
 
     if (seq.elapsedMs >= seq.durationMs) {
+      const kind = seq.kind;
       this.destroyChestSequence();
-      this.openLevelUpModal(true);
+      if (kind === 'arcane') {
+        this.openArcanaModal('chest');
+      } else {
+        this.openLevelUpModal(true);
+      }
     }
   }
 
   private triggerChestBurst(seq: ChestSequenceState): void {
     seq.burstTriggered = true;
     seq.flashRing.setPosition(seq.baseX, seq.baseY).setScale(0.4).setAlpha(0.95).setVisible(true);
-    seq.flashBackdrop.setAlpha(0.28);
+    seq.flashBackdrop.setAlpha(seq.kind === 'arcane' ? 0.4 : 0.28);
 
     if (this.getSaveSystem()?.getSettings().screenShake ?? true) {
       this.cameras.main.shake(220, 0.0065);
@@ -2353,6 +2428,327 @@ export class UIScene extends Phaser.Scene {
     }
     this.cardVisuals = [];
     this.levelUpContainer?.removeAll(true);
+  }
+
+  private maybeOpenStartingArcana(): void {
+    if (this.isShutDown || this.isPlayerDying) {
+      return;
+    }
+    const state = this.getGameState();
+    if (!state || state.arcanas.length > 0) {
+      return;
+    }
+    this.openArcanaModal('start');
+  }
+
+  /** Offers three unowned violet Pacts; the chosen one applies immediately. */
+  private openArcanaModal(origin: 'start' | 'chest'): void {
+    const state = this.getGameState();
+    if (!state || this.isPlayerDying) {
+      return;
+    }
+
+    const available = arcanasData.filter((arcana) => !state.hasArcana(arcana.effect));
+    if (available.length === 0) {
+      this.activeModal = 'none';
+      if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+        this.scene.resume(SCENE_KEYS.GAME);
+      }
+      return;
+    }
+
+    for (let i = available.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = available[i];
+      available[i] = available[j];
+      available[j] = tmp;
+    }
+
+    this.arcanaOrigin = origin;
+    this.arcanaChoices = available.slice(0, 3);
+    this.arcanaFocusedIndex = 0;
+    this.activeModal = 'arcana';
+    this.modalOpenedAtMs = performance.now();
+    this.pauseContainer?.setVisible(false);
+    this.destroyLevelUpModalContents();
+    this.levelUpContainer?.setVisible(false);
+    this.resetAllInputs();
+
+    if (!this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.pause(SCENE_KEYS.GAME);
+    }
+
+    this.rebuildArcanaModalLayout();
+    this.arcanaContainer?.setVisible(true);
+  }
+
+  private rebuildArcanaModalLayout(): void {
+    const container = this.arcanaContainer;
+    if (!container || this.arcanaChoices.length === 0) {
+      return;
+    }
+    this.destroyArcanaModalContents();
+
+    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const cx = width / 2;
+    const isWide = width >= 760;
+    const titleY = isWide ? Math.max(52, height * 0.16) : Math.max(34, height * 0.07);
+    const subtitleY = titleY + (isWide ? 26 : 20);
+    const subtitle =
+      this.arcanaOrigin === 'start'
+        ? 'Elige tu primer Pacto Cronológico'
+        : 'El Cofre Arcano revela un nuevo Pacto';
+
+    const backdrop = this.add
+      .rectangle(0, 0, width, height, 0x0b0414, 0.88)
+      .setOrigin(0, 0)
+      .setInteractive();
+    const mysticVeil = this.add
+      .circle(cx, height * 0.55, Math.min(width, height) * 0.44, 0x7c3aed, 0.1)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const title = this.add
+      .text(cx, titleY, 'PACTO CRONOLÓGICO', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: isWide ? '27px' : '21px',
+        fontStyle: '600',
+        color: '#e9d5ff',
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const hint = this.add
+      .text(cx, subtitleY, subtitle, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: isWide ? '13px' : '11px',
+        color: '#c4b5fd',
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    container.add([backdrop, mysticVeil, title, hint]);
+
+    const choices = this.arcanaChoices;
+    if (isWide) {
+      const cardW = Math.min(232, Math.floor((width - 96) / 3));
+      const cardH = 250;
+      const gap = 20;
+      const totalW = cardW * choices.length + gap * (choices.length - 1);
+      const startX = cx - totalW / 2 + cardW / 2;
+      const cardY = Math.max(subtitleY + 150, height * 0.52);
+      for (let i = 0; i < choices.length; i += 1) {
+        this.addArcanaCard(
+          startX + i * (cardW + gap),
+          cardY,
+          cardW,
+          cardH,
+          choices[i],
+          i,
+          false,
+          container,
+        );
+      }
+    } else {
+      const cardW = Math.min(360, width - 28);
+      const gap = 10;
+      const availableH = height - subtitleY - 52;
+      const cardH = Math.max(84, Math.min(132, Math.floor(availableH / 3) - gap));
+      const startY = subtitleY + 22 + cardH / 2;
+      for (let i = 0; i < choices.length; i += 1) {
+        this.addArcanaCard(
+          cx,
+          startY + i * (cardH + gap),
+          cardW,
+          cardH,
+          choices[i],
+          i,
+          true,
+          container,
+        );
+      }
+    }
+
+    this.refreshArcanaFocusVisuals();
+    container.setVisible(true);
+  }
+
+  private addArcanaCard(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    arcana: ArcanaConfig,
+    index: number,
+    compact: boolean,
+    parent: Phaser.GameObjects.Container,
+  ): void {
+    const card = this.add.container(x, y);
+    const accent = parseHexColor(arcana.accentColor);
+    const glow = this.add
+      .circle(0, 0, Math.max(width, height) * 0.46, 0x7c3aed, 0.16)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    const surface = this.add.graphics();
+
+    const paint = (focused: boolean): void => {
+      surface.clear();
+      surface.fillStyle(0x170a2b, 0.97);
+      surface.fillRoundedRect(-width / 2, -height / 2, width, height, 14);
+      surface.lineStyle(focused ? 3 : 1.6, focused ? 0xe9d5ff : accent, focused ? 1 : 0.8);
+      surface.strokeRoundedRect(-width / 2, -height / 2, width, height, 14);
+      surface.lineStyle(1, 0xa855f7, focused ? 0.44 : 0.2);
+      surface.strokeRoundedRect(-width / 2 + 6, -height / 2 + 6, width - 12, height - 12, 10);
+      surface.fillStyle(accent, focused ? 0.24 : 0.12);
+      surface.fillRoundedRect(-width / 2 + 1, -height / 2 + 16, 3, height - 32, 2);
+    };
+    paint(false);
+    this.arcanaCardPaints.push(paint);
+
+    this.tweens.add({
+      targets: glow,
+      alpha: { from: 0.1, to: 0.32 },
+      scaleX: { from: 1, to: 1.08 },
+      scaleY: { from: 1, to: 1.08 },
+      duration: 1500,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+
+    const motes: Phaser.GameObjects.Arc[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const mote = this.add
+        .circle((i - 1) * width * 0.24, height * 0.12, 2 + i, 0xe9d5ff, 0.7)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: mote,
+        y: mote.y - 24,
+        alpha: 0,
+        duration: 1500 + i * 260,
+        delay: i * 280,
+        repeat: -1,
+        ease: 'Sine.easeOut',
+      });
+      motes.push(mote);
+    }
+
+    const label = this.add
+      .text(
+        compact ? -width / 2 + 16 : 0,
+        compact ? -height / 2 + 16 : -height / 2 + 22,
+        'PACTO MORADO',
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '10px',
+          fontStyle: '600',
+          color: '#c4b5fd',
+          resolution: getRenderDpr(),
+        },
+      )
+      .setOrigin(compact ? 0 : 0.5, 0.5);
+
+    const name = this.add
+      .text(compact ? -width / 2 + 16 : 0, compact ? -height / 2 + 42 : -height / 2 + 52, arcana.name, {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: compact ? '16px' : '18px',
+        fontStyle: '600',
+        color: '#f5f3ff',
+        wordWrap: { width: width - 32 },
+        align: compact ? 'left' : 'center',
+        resolution: getRenderDpr(),
+      })
+      .setOrigin(compact ? 0 : 0.5, 0.5);
+
+    const description = this.add
+      .text(
+        compact ? -width / 2 + 16 : 0,
+        compact ? -height / 2 + 66 : -height / 2 + 82,
+        arcana.description,
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: compact ? '12px' : '12px',
+          color: '#d8b4fe',
+          wordWrap: { width: width - 32 },
+          align: compact ? 'left' : 'center',
+          lineSpacing: 3,
+          resolution: getRenderDpr(),
+        },
+      )
+      .setOrigin(compact ? 0 : 0.5, 0);
+
+    const key = this.add
+      .text(
+        compact ? width / 2 - 18 : 0,
+        compact ? -height / 2 + 18 : height / 2 - 20,
+        `${index + 1}`,
+        {
+          fontFamily: UI_FONTS.DISPLAY,
+          fontSize: compact ? '12px' : '14px',
+          fontStyle: '600',
+          color: '#e9d5ff',
+          resolution: getRenderDpr(),
+        },
+      )
+      .setOrigin(0.5);
+
+    const hitZone = this.add
+      .zone(0, 0, width, height)
+      .setInteractive({ useHandCursor: true });
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
+      this.arcanaFocusedIndex = index;
+      this.refreshArcanaFocusVisuals();
+    });
+    hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.selectArcana(index));
+
+    card.add([glow, surface, ...motes, label, name, description, key, hitZone]);
+    parent.add(card);
+  }
+
+  private refreshArcanaFocusVisuals(): void {
+    for (let i = 0; i < this.arcanaCardPaints.length; i += 1) {
+      this.arcanaCardPaints[i](i === this.arcanaFocusedIndex);
+    }
+  }
+
+  private moveArcanaFocus(delta: number): void {
+    if (this.activeModal !== 'arcana' || this.arcanaChoices.length === 0) {
+      return;
+    }
+    const count = this.arcanaChoices.length;
+    this.arcanaFocusedIndex = (this.arcanaFocusedIndex + delta + count) % count;
+    this.refreshArcanaFocusVisuals();
+  }
+
+  private selectArcana(index: number): void {
+    const state = this.getGameState();
+    const chosen = this.arcanaChoices[index];
+    if (
+      this.activeModal !== 'arcana' ||
+      this.isPlayerDying ||
+      this.isWithinSafetyLock() ||
+      !state ||
+      !chosen ||
+      !state.applyArcana(chosen)
+    ) {
+      return;
+    }
+
+    this.getAudioSystem()?.playLegendaryAppear();
+    this.updateProgressionHud();
+    this.currentUpgradeChoices = [];
+    this.arcanaChoices = [];
+    this.destroyArcanaModalContents();
+    this.activeModal = 'none';
+    this.resetAllInputs();
+
+    if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.resume(SCENE_KEYS.GAME);
+    }
+  }
+
+  private destroyArcanaModalContents(): void {
+    this.arcanaCardPaints = [];
+    this.arcanaContainer?.removeAll(true);
+    this.arcanaContainer?.setVisible(false);
   }
 
   /** Post-victory choice: close the run or keep the build in Overload. */
@@ -2624,6 +3020,8 @@ export class UIScene extends Phaser.Scene {
     } else if (this.activeModal === 'chest' && this.chestSequence) {
       this.chestSequence.baseX = width / 2;
       this.chestSequence.baseY = height / 2;
+    } else if (this.activeModal === 'arcana') {
+      this.rebuildArcanaModalLayout();
     } else if (this.activeModal === 'victory') {
       this.openVictoryDecisionModal();
     }
@@ -2721,6 +3119,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.CHEST_OPENED, this.onChestOpened, this);
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChanged, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawned, this);
+    this.game.events.off(GAME_EVENTS.MINI_BOSS_SPAWNED, this.onMiniBossSpawned, this);
     this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.off(GAME_EVENTS.ENDLESS_WAVE_STARTED, this.onEndlessWaveStarted, this);
     this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
@@ -2763,6 +3162,7 @@ export class UIScene extends Phaser.Scene {
     this.pauseContainer?.removeAll(true);
     this.destroyChestSequence();
     this.destroyLevelUpModalContents();
+    this.destroyArcanaModalContents();
     this.pauseOptions = [];
     this.resetJoystick();
   }

@@ -21,6 +21,9 @@ export interface SaveData {
   hasSeenUltiTutorial: boolean;
   /** Best Sobrecarga Temporal wave ever reached. */
   bestEndlessWave: number;
+  /** Selected playable archetype. */
+  selectedCharacter: string;
+  unlockedCharacters: string[];
 }
 
 export interface StorageLike {
@@ -31,6 +34,7 @@ export interface StorageLike {
 
 const SAVE_VERSION = 2;
 const DEFAULT_STORAGE_KEY = 'proyecto_vampire_save_v1';
+const DEFAULT_CHARACTER_ID = 'time_traveler';
 const SAVE_DEBOUNCE_MS = 1500;
 
 /**
@@ -99,6 +103,12 @@ export class SaveSystem {
       runs: previous.runs + 1,
       victories: previous.victories + (result.victory ? 1 : 0),
     };
+    if (result.victory) {
+      this.unlockCharacter('technomancer');
+    }
+    if (result.eraIndex >= 1) {
+      this.unlockCharacter('primitive_berserker');
+    }
     this.flush();
     return { isNewRecord, record: this.data.record };
   }
@@ -203,6 +213,9 @@ export class SaveSystem {
     const isNewBest = safeWave > this.data.bestEndlessWave;
     if (isNewBest) {
       this.data.bestEndlessWave = safeWave;
+      if (safeWave >= 3) {
+        this.unlockCharacter('technomancer');
+      }
       this.flush();
     }
     return { isNewBest, best: this.data.bestEndlessWave };
@@ -211,6 +224,52 @@ export class SaveSystem {
   /** Permanent Crono-Maestro emblem unlocked at Overload wave 10. */
   public hasChronoMasterEmblem(): boolean {
     return computeEndlessRewards(this.data.bestEndlessWave).chronoMasterEmblem;
+  }
+
+  public getSelectedCharacter(): string {
+    return this.data.selectedCharacter;
+  }
+
+  /** Selects an archetype only when it is already unlocked. */
+  public setSelectedCharacter(characterId: string): boolean {
+    if (!this.isCharacterUnlocked(characterId)) {
+      return false;
+    }
+    this.data.selectedCharacter = characterId;
+    this.flush();
+    return true;
+  }
+
+  public getUnlockedCharacters(): readonly string[] {
+    return this.data.unlockedCharacters;
+  }
+
+  public isCharacterUnlocked(characterId: string): boolean {
+    return this.data.unlockedCharacters.includes(characterId);
+  }
+
+  public unlockCharacter(characterId: string): boolean {
+    if (this.isCharacterUnlocked(characterId)) {
+      return false;
+    }
+    this.data.unlockedCharacters.push(characterId);
+    this.flush();
+    return true;
+  }
+
+  /** Buys a locked archetype with gold; stops on insufficient funds. */
+  public unlockCharacterWithCoins(characterId: string, cost: number): boolean {
+    if (this.isCharacterUnlocked(characterId)) {
+      return true;
+    }
+    const safeCost = Math.max(0, Math.floor(cost));
+    if (this.data.coins < safeCost) {
+      return false;
+    }
+    this.data.coins -= safeCost;
+    this.data.unlockedCharacters.push(characterId);
+    this.flush();
+    return true;
   }
 
   public hasSeenUltiTutorial(): boolean {
@@ -330,6 +389,15 @@ export class SaveSystem {
   }
 
   private sanitize(raw: Partial<SaveData> | null | undefined): SaveData {
+    const unlockedCharacters = this.sanitizeCharacters(raw?.unlockedCharacters);
+    const selectedRaw =
+      typeof raw?.selectedCharacter === 'string' && raw.selectedCharacter
+        ? raw.selectedCharacter
+        : DEFAULT_CHARACTER_ID;
+    const selectedCharacter = unlockedCharacters.includes(selectedRaw)
+      ? selectedRaw
+      : DEFAULT_CHARACTER_ID;
+
     const coins =
       typeof raw?.coins === 'number' && Number.isFinite(raw.coins)
         ? Math.max(0, Math.floor(raw.coins))
@@ -373,6 +441,8 @@ export class SaveSystem {
         typeof raw?.bestEndlessWave === 'number' && Number.isFinite(raw.bestEndlessWave)
           ? Math.max(0, Math.floor(raw.bestEndlessWave))
           : 0,
+      selectedCharacter,
+      unlockedCharacters,
     };
   }
 
@@ -385,7 +455,21 @@ export class SaveSystem {
       settings: { ...DEFAULT_USER_SETTINGS },
       hasSeenUltiTutorial: false,
       bestEndlessWave: 0,
+      selectedCharacter: DEFAULT_CHARACTER_ID,
+      unlockedCharacters: [DEFAULT_CHARACTER_ID],
     };
+  }
+
+  private sanitizeCharacters(raw?: string[] | null): string[] {
+    const unlocked = new Set<string>([DEFAULT_CHARACTER_ID]);
+    if (Array.isArray(raw)) {
+      for (let i = 0; i < raw.length; i += 1) {
+        if (typeof raw[i] === 'string' && raw[i]) {
+          unlocked.add(raw[i]);
+        }
+      }
+    }
+    return [...unlocked];
   }
 
   private resolveBrowserStorage(): StorageLike | null {

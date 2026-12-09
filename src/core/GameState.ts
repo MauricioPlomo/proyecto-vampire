@@ -1,4 +1,6 @@
 import type {
+  ArcanaConfig,
+  CharacterConfig,
   MetaRunBonuses,
   StatMultipliers,
   UpgradeConfig,
@@ -81,9 +83,16 @@ export class GameState {
   public endlessWave = 1;
   public endlessElapsedMs = 0;
   public endlessCoinMultiplier = 1;
+  /** Character archetype modifiers applied on top of the base run stats. */
+  public projectileRangeMultiplier = 1;
+  public ultimateChargeMultiplier = 1;
+  public arcanas: string[] = [];
+  public vitalNovaPending = false;
+  public magnetSlowRemainingMs = 0;
   public readonly caps: StatCaps;
 
-  private readonly initialMaxHp: number;
+  private readonly baseMaxHp: number;
+  private initialMaxHp: number;
   private readonly initialWeaponId: string;
   private readonly initialEraId: string;
   private readonly initialEraName: string;
@@ -96,7 +105,9 @@ export class GameState {
     initialEraName = 'Era de Piedra',
     caps: Partial<StatCaps> = {},
     metaBonuses?: Partial<MetaRunBonuses>,
+    character?: CharacterConfig,
   ) {
+    this.baseMaxHp = baseMaxHp;
     this.initialMaxHp = baseMaxHp;
     this.initialWeaponId = initialWeaponId;
     this.initialEraId = initialEraId;
@@ -108,8 +119,8 @@ export class GameState {
         caps.maxMoveSpeedMultiplier ?? DEFAULT_STAT_CAPS.maxMoveSpeedMultiplier,
     };
 
-    this.hp = baseMaxHp;
-    this.maxHp = baseMaxHp;
+    this.hp = this.initialMaxHp;
+    this.maxHp = this.initialMaxHp;
     this.level = 1;
     this.xp = 0;
     this.xpToNextLevel = computeXpForNextLevel(1);
@@ -129,6 +140,7 @@ export class GameState {
     this.elapsedTimeMs = 0;
     this.currentEraIndex = 0;
     this.currentEraName = initialEraName;
+    this.applyCharacter(character);
     this.applyMetaBonuses(metaBonuses);
   }
 
@@ -165,7 +177,7 @@ export class GameState {
     if (amount <= 0 || this.isUltimateReady()) {
       return;
     }
-    const next = this.ultimateCharge + amount;
+    const next = this.ultimateCharge + amount * this.ultimateChargeMultiplier;
     // Float sums of 0.6 + 0.4 must still land exactly on a full, castable meter.
     this.ultimateCharge =
       next >= this.ultimateMaxCharge - 1e-6 ? this.ultimateMaxCharge : next;
@@ -182,6 +194,70 @@ export class GameState {
     }
     this.ultimateCharge = 0;
     return true;
+  }
+
+  public hasArcana(id: string): boolean {
+    return this.arcanas.includes(id);
+  }
+
+  /** Adds a Chronological Pact; returns false when it is already owned. */
+  public applyArcana(config: ArcanaConfig): boolean {
+    if (this.hasArcana(config.effect)) {
+      return false;
+    }
+    this.arcanas.push(config.effect);
+
+    if (config.effect === 'crystal_pact') {
+      this.statMultipliers.damage += 0.55;
+      this.statMultipliers.fireRate += 0.55;
+      this.maxHp = Math.max(1, Math.round(this.maxHp * 0.7));
+      this.hp = Math.min(this.hp, this.maxHp);
+    }
+
+    return true;
+  }
+
+  /** Alquimia Bélica: +15% damage for every 200 coins earned this run. */
+  public getArcanaDamageMultiplier(): number {
+    if (!this.hasArcana('war_alchemy')) {
+      return 1;
+    }
+    return 1 + Math.floor(this.coinsEarned / 200) * 0.15;
+  }
+
+  public getDamageMultiplier(): number {
+    return this.statMultipliers.damage * this.getArcanaDamageMultiplier();
+  }
+
+  /** Sobrecarga Vital: consumes the pending nova after a full heal. */
+  public consumeVitalNova(): boolean {
+    if (!this.vitalNovaPending) {
+      return false;
+    }
+    this.vitalNovaPending = false;
+    return true;
+  }
+
+  /** Imán Gravitacional: gems being pulled keep the slow field alive. */
+  public noteGemAttraction(): void {
+    if (this.hasArcana('gravitational_magnet')) {
+      this.magnetSlowRemainingMs = 140;
+    }
+  }
+
+  /** Slows enemies close to the hero while the magnet field is active. */
+  public getMagnetSlowMultiplier(
+    playerX: number,
+    playerY: number,
+    enemyX: number,
+    enemyY: number,
+  ): number {
+    if (this.magnetSlowRemainingMs <= 0 || !this.hasArcana('gravitational_magnet')) {
+      return 1;
+    }
+    const dx = enemyX - playerX;
+    const dy = enemyY - playerY;
+    return dx * dx + dy * dy <= 300 * 300 ? 0.6 : 1;
   }
 
   /** Enters Sobrecarga Temporal with the current build intact. */
@@ -227,7 +303,11 @@ export class GameState {
     }
     const prevHp = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + amount);
-    return Math.round(this.hp - prevHp);
+    const healed = Math.round(this.hp - prevHp);
+    if (healed > 0 && this.hp >= this.maxHp - 1e-6 && this.hasArcana('vital_overload')) {
+      this.vitalNovaPending = true;
+    }
+    return healed;
   }
 
   /** Activates or refreshes temporary fire-rate overdrive ("Frenesí"). */
@@ -242,6 +322,9 @@ export class GameState {
 
   /** Advances active timed buffs (e.g., Frenzy fire rate boost). */
   public updateBuffs(dtMs: number): void {
+    if (this.magnetSlowRemainingMs > 0) {
+      this.magnetSlowRemainingMs = Math.max(0, this.magnetSlowRemainingMs - dtMs);
+    }
     if (this.frenzyRemainingMs <= 0) {
       return;
     }
@@ -497,7 +580,11 @@ export class GameState {
     }
   }
 
-  public reset(metaBonuses?: Partial<MetaRunBonuses>): void {
+  public reset(
+    metaBonuses?: Partial<MetaRunBonuses>,
+    character?: CharacterConfig,
+  ): void {
+    this.initialMaxHp = this.baseMaxHp;
     this.hp = this.initialMaxHp;
     this.maxHp = this.initialMaxHp;
     this.level = 1;
@@ -521,12 +608,35 @@ export class GameState {
     this.statMultipliers.fireRate = 1;
     this.statMultipliers.moveSpeed = 1;
     this.statMultipliers.magnetRadius = 1;
+    this.projectileRangeMultiplier = 1;
+    this.ultimateChargeMultiplier = 1;
+    this.arcanas = [];
+    this.vitalNovaPending = false;
+    this.magnetSlowRemainingMs = 0;
     this.unlockedWeapons = [this.initialWeaponId];
     this.unlockedEras = new Set<string>([this.initialEraId]);
     this.elapsedTimeMs = 0;
     this.currentEraIndex = 0;
     this.currentEraName = this.initialEraName;
+    this.applyCharacter(character);
     this.applyMetaBonuses(metaBonuses);
+  }
+
+  /** Applies the selected archetype's starting weapon and stat modifiers. */
+  private applyCharacter(character?: CharacterConfig): void {
+    if (!character) {
+      return;
+    }
+    const mods = character.modifiers;
+    this.unlockedWeapons = [character.startingWeaponId];
+    this.statMultipliers.damage += mods.damage ?? 0;
+    this.statMultipliers.fireRate += mods.fireRate ?? 0;
+    this.projectileRangeMultiplier = 1 + (mods.projectileRange ?? 0);
+    this.bonusPierce += Math.max(0, Math.round(mods.pierce ?? 0));
+    this.ultimateChargeMultiplier = 1 + (mods.ultimateCharge ?? 0);
+    this.initialMaxHp = Math.max(1, Math.round(this.baseMaxHp * (1 + (mods.maxHp ?? 0))));
+    this.maxHp = this.initialMaxHp;
+    this.hp = this.maxHp;
   }
 
   private applyMetaBonuses(metaBonuses?: Partial<MetaRunBonuses>): void {

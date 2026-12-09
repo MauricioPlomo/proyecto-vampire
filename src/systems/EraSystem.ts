@@ -93,6 +93,7 @@ export class EraSystem {
   private currentEraIndex = 0;
   private eraElapsedMs = 0;
   private finalBossSpawned = false;
+  private miniBossSpawned = false;
   /** Accumulated real time spent fighting bosses after their era clock expired. */
   private bossFightElapsedMs = 0;
   /** Next era is sealed until the active era boss dies. */
@@ -195,6 +196,7 @@ export class EraSystem {
     this.currentEraIndex = targetIndex;
     this.eraElapsedMs = 0;
     this.finalBossSpawned = false;
+    this.miniBossSpawned = false;
     this.bossFightElapsedMs = 0;
     this.pendingAdvance = null;
     this.transitionRemainingMs = 0;
@@ -266,6 +268,7 @@ export class EraSystem {
     this.endlessWave = 1;
     this.pendingAdvance = null;
     this.finalBossSpawned = true;
+    this.miniBossSpawned = true;
 
     const enemyIds: string[] = [];
     const bossIds: string[] = [];
@@ -334,6 +337,21 @@ export class EraSystem {
 
     this.eraElapsedMs += dtMs;
     const currentDuration = this.getEraDurationMs(this.currentEraIndex);
+
+    // Halfway through the era, a violet elite enters with a telegraphed attack.
+    if (!this.miniBossSpawned) {
+      const era = this.erasData.eras[this.currentEraIndex];
+      if (era.miniBossId && this.eraElapsedMs >= currentDuration * 0.5) {
+        const miniBoss = this.waveSystem.spawnMiniBoss(era.miniBossId, camera);
+        if (miniBoss) {
+          this.miniBossSpawned = true;
+          this.scene.game.events.emit(GAME_EVENTS.MINI_BOSS_SPAWNED, {
+            name: miniBoss.name,
+          });
+        }
+      }
+    }
+
     if (this.eraElapsedMs < currentDuration) {
       this.syncStatusSnapshot();
       return;
@@ -424,6 +442,7 @@ export class EraSystem {
     this.currentEraIndex = 0;
     this.eraElapsedMs = 0;
     this.finalBossSpawned = false;
+    this.miniBossSpawned = false;
     this.bossFightElapsedMs = 0;
     this.pendingAdvance = null;
     this.transitionRemainingMs = 0;
@@ -447,6 +466,7 @@ export class EraSystem {
     this.currentEraIndex = nextIndex;
     const era = this.erasData.eras[nextIndex];
     this.pendingAdvance = null;
+    this.miniBossSpawned = false;
 
     this.gameState.unlockEra(era.id, nextIndex, era.name);
     this.waveSystem.setEraWaveConfig(era.enemyIds, era.spawnIntervalMs, era.enemiesPerSpawn);

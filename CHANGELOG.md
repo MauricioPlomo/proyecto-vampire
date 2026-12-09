@@ -2,6 +2,22 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 03:20 — Mini-jefes, Pactos Cronológicos y arquetipos jugables
+### Añadido
+- 3 mini-jefes de mitad de era (`mini_stone`, `mini_medieval`, `mini_future`): élite ×1.35, 3.5× HP, corona/aura violeta, ataque telegrafiado y Cofre Arcano garantizado al morir. `EraSystem` los invoca una vez al 50% del reloj y emite `MINI_BOSS_SPAWNED`.
+- `arcanas.json` con 6 Pactos morados y efectos reales: Rebote Sísmico (1 rebote en bordes/obstáculos), Sobrecarga Vital (nova de 300 px al curarse al 100%), Pacto de Cristal (+55% daño/cadencia, −30% vida), Eco Temporal (20% de doble ráfaga), Imán Gravitacional (ralentiza un 40% a los enemigos cercanos al atraer gemas) y Alquimia Bélica (+15% daño por cada 200 monedas).
+- Elección de 1 Pacto al empezar la partida y otro al abrir un Cofre Arcano, con modal violeta de borde brillante, aura mística y selección por clic, 1–3, W/S y Enter.
+- `characters.json` con Viajero Cronológico (por defecto), Berserker Primitivo (era Medieval o 300 monedas; orbitales, +35% daño, +20% vida, −20% alcance) y Tecnomante (victoria final u oleada 3; +25% cadencia, +1 perforación, +25% carga de Ulti, −25% vida).
+- Selector de arquetipos en `MenuScene` con estados bloqueado/comprado/seleccionado; `SaveSystem` persiste `selectedCharacter` y `unlockedCharacters` y desbloquea al avanzar de era, ganar o alcanzar la oleada 3.
+- Tinte y aura por arquetipo en `Player`, reaplicados sobre la evolución visual de cada era.
+- 10 tests nuevos de Pactos, modificadores de arquetipos y desbloqueos; `npm test` pasa a 53/53.
+
+### Modificado
+- `Chest` usa `kind: gold|final|arcane`; los cofres arcanos se tiñen de violeta y abren el modal de Pactos en lugar de las mejoras normales.
+- `CombatSystem` centraliza el daño con `GameState.getDamageMultiplier()` (incluye Alquimia), aplica los efectos de los Pactos y ralentiza la IA cerca del campo magnético.
+- `WaveSystem` reconoce mini-jefes (no bloquean la barra de jefe ni la victoria) y los recoloca si quedan lejos.
+- `UIScene` muestra banner de mini-jefe y el nuevo modal de Pactos; `PROJECT_STATE.md` y `CHANGELOG.md` actualizados.
+
 ## 2026-12-10 02:05 — Sobrecarga Temporal, decisión post-victoria y estadísticas en pausa
 ### Añadido
 - Modal post-victoria tras la reliquia del Núcleo Omega: **Reclamar Victoria** cierra la run con éxito y **Sobrecarga Infinita** conserva el build y continúa.
