@@ -12,6 +12,8 @@ import {
 } from '../src/core/obstacles';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
+import { erasData, gameConfig } from '../src/config';
+import { EraSystem } from '../src/systems/EraSystem';
 import { SaveSystem, type StorageLike } from '../src/systems/SaveSystem';
 
 interface MemoryStorage extends StorageLike {
@@ -101,13 +103,14 @@ describe('GameState', () => {
 
   it('rolls rarities by configured weight instead of guaranteeing one of each', () => {
     const state = new GameState(100);
+    // One distinct effect per card so this measures rarity weights, not dedupe.
     const config = createUpgradesConfig([
-      createUpgrade({ id: 'c1', rarity: 'common' }),
-      createUpgrade({ id: 'c2', rarity: 'common' }),
-      createUpgrade({ id: 'r1', rarity: 'rare' }),
-      createUpgrade({ id: 'r2', rarity: 'rare' }),
-      createUpgrade({ id: 'l1', rarity: 'legendary' }),
-      createUpgrade({ id: 'l2', rarity: 'legendary' }),
+      createUpgrade({ id: 'c1', rarity: 'common', stat: 'damage' }),
+      createUpgrade({ id: 'c2', rarity: 'common', stat: 'fireRate' }),
+      createUpgrade({ id: 'r1', rarity: 'rare', stat: 'moveSpeed' }),
+      createUpgrade({ id: 'r2', rarity: 'rare', stat: 'magnetRadius' }),
+      createUpgrade({ id: 'l1', rarity: 'legendary', stat: 'maxHp' }),
+      createUpgrade({ id: 'l2', rarity: 'legendary', stat: 'pierce' }),
     ]);
 
     // rng 0 lands on the heaviest rarity every time: both commons, then the
@@ -139,13 +142,60 @@ describe('GameState', () => {
     expect(chestRoll[0]?.rarity).toBe('rare');
   });
 
+  it('never offers two cards of the same effect in one roll', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'damage_common', rarity: 'common', stat: 'damage' }),
+      createUpgrade({ id: 'damage_rare', rarity: 'rare', stat: 'damage' }),
+      createUpgrade({ id: 'damage_legendary', rarity: 'legendary', stat: 'damage' }),
+      createUpgrade({ id: 'cadence_common', rarity: 'common', stat: 'fireRate' }),
+      createUpgrade({ id: 'cadence_rare', rarity: 'rare', stat: 'fireRate' }),
+      createUpgrade({ id: 'hp_common', rarity: 'common', stat: 'maxHp' }),
+      createUpgrade({
+        id: 'unlock_crossbow',
+        rarity: 'rare',
+        stat: 'unlockWeapon',
+        weaponId: 'crossbow',
+      }),
+      createUpgrade({ id: 'unlock_laser', rarity: 'rare', stat: 'unlockWeapon', weaponId: 'laser' }),
+    ]);
+
+    const picks = state.rollUpgradeChoices(3, config, () => 0);
+    const effectKeys = picks.map((pick) =>
+      pick.weaponId ? `${pick.stat}:${pick.weaponId}` : pick.stat,
+    );
+
+    expect(picks).toHaveLength(3);
+    expect(new Set(effectKeys).size).toBe(3);
+  });
+
+  it('only repeats an effect when the pool has nothing else', () => {
+    const state = new GameState(100);
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'damage_common', rarity: 'common', stat: 'damage' }),
+      createUpgrade({
+        id: 'damage_repeatable',
+        rarity: 'common',
+        stat: 'damage',
+        repeatable: true,
+      }),
+    ]);
+
+    const picks = state.rollUpgradeChoices(3, config, () => 0);
+
+    expect(picks).toHaveLength(3);
+    expect(new Set(picks.map((pick) => pick.id))).toEqual(
+      new Set(['damage_common', 'damage_repeatable']),
+    );
+  });
+
   it('still fills three cards when a rarity has no eligible option', () => {
     const state = new GameState(100);
     const config = createUpgradesConfig([
-      createUpgrade({ id: 'c1', rarity: 'common' }),
-      createUpgrade({ id: 'c2', rarity: 'common' }),
-      createUpgrade({ id: 'r1', rarity: 'rare' }),
-      createUpgrade({ id: 'r2', rarity: 'rare' }),
+      createUpgrade({ id: 'c1', rarity: 'common', stat: 'damage' }),
+      createUpgrade({ id: 'c2', rarity: 'common', stat: 'fireRate' }),
+      createUpgrade({ id: 'r1', rarity: 'rare', stat: 'moveSpeed' }),
+      createUpgrade({ id: 'r2', rarity: 'rare', stat: 'magnetRadius' }),
     ]);
 
     const picks = state.rollUpgradeChoices(3, config, () => 0.5);
@@ -384,5 +434,96 @@ describe('SaveSystem', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('serializes a burst of coin pickups once per debounce window', () => {
+    vi.useFakeTimers();
+    try {
+      const storage = createMemoryStorage();
+      const setItem = vi.spyOn(storage, 'setItem');
+      const save = new SaveSystem(storage, 'burst-save');
+
+      for (let i = 0; i < 25; i += 1) {
+        save.addCoins(1);
+      }
+      expect(setItem).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1500);
+      expect(setItem).toHaveBeenCalledTimes(1);
+      expect(new SaveSystem(storage, 'burst-save').getCoins()).toBe(25);
+
+      // flush() (pause, shop, run end) cancels the pending timer and writes now.
+      save.addCoins(5);
+      save.flush();
+      expect(setItem).toHaveBeenCalledTimes(2);
+      expect(new SaveSystem(storage, 'burst-save').getCoins()).toBe(30);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('era boss gate', () => {
+  it('seals the next era until the era boss dies', () => {
+    const state = new GameState(100);
+    let boss: { name: string; isFinalBoss: boolean } | null = null;
+    const wave = {
+      getActiveBoss: () => boss,
+      spawnBoss: vi.fn(() => {
+        if (boss) {
+          return null;
+        }
+        boss = { name: 'Jefe de era', isFinalBoss: false };
+        return boss;
+      }),
+      setEraWaveConfig: vi.fn(),
+      setDifficultyScaling: vi.fn(),
+    };
+    const grid = {
+      setEraFloor: vi.fn(),
+      setEraFloorImmediate: vi.fn(),
+      setPalette: vi.fn(),
+      update: vi.fn(),
+    };
+    const scene = {
+      cameras: { main: { setBackgroundColor: vi.fn() } },
+      game: { events: { emit: vi.fn() } },
+    };
+
+    type EraArgs = ConstructorParameters<typeof EraSystem>;
+    const era = new EraSystem(
+      scene as unknown as EraArgs[0],
+      erasData,
+      gameConfig.balance,
+      true,
+      state,
+      grid as unknown as EraArgs[5],
+      wave as unknown as EraArgs[6],
+    );
+    const camera = {} as unknown as EraArgs[1];
+
+    // Fast eras last 30s, so the era boss appears after thirty 1s ticks.
+    for (let i = 0; i < 30; i += 1) {
+      era.update(1000, camera);
+    }
+
+    expect(wave.spawnBoss).toHaveBeenCalledTimes(1);
+    expect(era.statusSnapshot.eraIndex).toBe(0);
+    expect(era.statusSnapshot.bossGateActive).toBe(true);
+
+    // Two more minutes of clock: the era stays sealed while the boss lives.
+    for (let i = 0; i < 120; i += 1) {
+      era.update(1000, camera);
+    }
+    expect(era.statusSnapshot.eraIndex).toBe(0);
+    expect(era.statusSnapshot.bossGateActive).toBe(true);
+    expect(state.unlockedEras.has('medieval')).toBe(false);
+
+    boss = null;
+    era.update(16, camera);
+
+    expect(era.statusSnapshot.eraIndex).toBe(1);
+    expect(era.statusSnapshot.bossGateActive).toBe(false);
+    expect(state.unlockedEras.has('medieval')).toBe(true);
   });
 });

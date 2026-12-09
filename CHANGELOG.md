@@ -2,6 +2,16 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 23:40 — Sin efectos duplicados y medallones en las cartas
+### Añadido
+- Medallón en la parte superior de cada carta de nivel/cofre: sprite real del arma con halo brillante para `unlockWeapon` e iconos vectoriales nítidos en `UpgradeIcons` (cadencia, curación, perforación y abanico de proyectiles) para el resto de estadísticas.
+- Tests de deduplicación por efecto, del sello de era mientras el jefe vive (con stubs de `EraSystem`) y del debounce de `SaveSystem`; `npm test` pasa a 25/25.
+
+### Modificado
+- `GameState.rollUpgradeChoices`: además de bloquear ids repetidos, filtra por clave de efecto (`stat` + `weaponId`), así una tirada nunca ofrece dos cartas de Daño, dos de Cadencia ni dos del mismo arma mientras queden alternativas; solo repite efecto cuando el pool se agota.
+- `UIScene.createUpgradeCard`: layout con medallón centrado arriba y textos reubicados; el respaldo geométrico se tiñe con el color de rareza.
+- `tests/core.test.ts`: los tests de reparto de rarezas usan una estadística distinta por carta para seguir midiendo pesos, no deduplicación.
+
 ## 2026-12-09 23:20 — Rarezas reales, armas por era, relámpago quebrado y música audible
 ### Añadido
 - `FxSystem.buildJaggedPath`: relámpago de varios segmentos aleatorios por salto, con doble trazo aditivo (halo de color + núcleo blanco) y destello de impacto en cada enemigo alcanzado.

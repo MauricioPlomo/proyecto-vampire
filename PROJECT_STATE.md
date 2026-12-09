@@ -29,7 +29,7 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
 - **`pickups.json` / `eras.json` / `metaUpgrades.json`**: sin cambios de esquema; escenografía por era en `era.obstacles`.
 
 ## Sistemas implementados
-- **Core**: `ObjectPool` O(1), `SpatialGrid` distancia², `GameState` (XP `7/7..70/escalado`, multiplicadores con topes, frenesí, `rollUpgradeChoices` ponderado por `rarityWeights`/`chestRarityWeights` y sin ids repetidos), `records` (`computeRunScore = segundos + kills*3 + nivel*25 + era*120`, ×2.2 al ganar).
+- **Core**: `ObjectPool` O(1), `SpatialGrid` distancia², `GameState` (XP `7/7..70/escalado`, multiplicadores con topes, frenesí, `rollUpgradeChoices` ponderado por `rarityWeights`/`chestRarityWeights`, sin ids ni efectos repetidos (`stat` + `weaponId`)), `records` (`computeRunScore = segundos + kills*3 + nivel*25 + era*120`, ×2.2 al ganar).
 - **Entidades**: `Player` (sprite por era, `computeWalkPose`/`computeIdlePose`, lean ±0.075 rad, squash al recibir daño y pulso al disparar, contorno oscuro + borde cian + sombra); `Enemy` (`syncSprite` con caminar/idle/hit squash/pop de aparición, `flipX`, sin giro hacia el jugador, contorno + borde claro + sombra, telegráfico y escalado de evento); `Projectile` (rotación por dirección de vuelo), `XPGem`, `Coin`, `Chest`, `BreakableProp`, `WorldPickup`, `FloatingDamageText`.
 - **`CombatSystem`**: proyectiles en abanico, orbitales con daño por contacto y cooldown por enemigo, aura de área por tick, cadena que salta entre enemigos con relámpago quebrado aditivo (halo de color + núcleo blanco) y destello por salto; daño centralizado en `applyEnemyDamage` (número, chispa, knockback, sonido, explosión y `playKill`).
 - **`FxSystem`**: pool fijo de 200 sprites aditivos + anillos y rayos; partículas manuales, estelas, fogonazo, chispas, muertes y anillos de aura/fusión.
@@ -39,13 +39,13 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
 - **`EraSystem`**: reloj de 3 eras, paletas con crossfade, jefes por era y final, escalado de dificultad; al agotarse el reloj aparece el jefe y el avance queda sellado (`bossGateActive`) hasta derrotarlo, con el tiempo de espera contado para la puntuación; emite `ERA_CHANGED` (música y fusiones reaccionan).
 - **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead que se reanuda en el primer gesto con volumen equilibrado frente a los SFX) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión y récord. Silencio único (`setMuted`/`toggleMute`): baja las ganancias de música y efectos, y al silenciar omite la programación de notas.
 - **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja y `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`), `submitRun`, saneado y migración desde saves v1; `addCoins` agrupa el volcado cada `1500 ms` y `flush()` fuerza escritura inmediata (pausa, tienda, fin de partida).
-- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, pausa, 3 cartas, cofres, joystick), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
+- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, pausa, 3 cartas con medallón — sprite de arma o icono vectorial de `UpgradeIcons` —, cofres, joystick), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
 
 ## Assets (`public/assets/`, 38 PNG, `953 KB`)
 - Suelos 128×128 tileables (`stone`, `medieval`, `future`), 35 entidades/props/armas con alfa real, pipeline `scripts/build-sprites.mjs` (`sharp`). Respaldo geométrico sin 404.
 
 ## Verificación
-- `npm run typecheck` OK · `npm test` **20/20** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
+- `npm run typecheck` OK · `npm test` **25/25** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
 - Deploy automático a GitHub Pages en cada push a `main`.
 
 ## Pendientes

@@ -269,7 +269,9 @@ export class GameState {
    * `chestRarityWeights` on boss chests), so legendaries are no longer handed
    * out once per level. Rarities whose bucket is exhausted are re-normalized
    * away instead of forcing a card of that rarity, and `repeatable` upgrades
-   * only backfill as a last resort; ids never repeat inside a single roll.
+   * only backfill as a last resort. Ids never repeat inside a single roll, and
+   * neither do effect keys (`stat` + `weaponId`), so a roll can never offer two
+   * damage cards or two cards for the same weapon unless the pool is exhausted.
    */
   public rollUpgradeChoices(
     count: number,
@@ -298,19 +300,35 @@ export class GameState {
     const weights = weightsOverride ?? config.rarityWeights ?? DEFAULT_RARITY_WEIGHTS;
     const picked: UpgradeConfig[] = [];
     const pickedIds = new Set<string>();
+    // Cards that grant the same effect would waste a slot, so track the effect
+    // key (stat + weaponId) alongside the ids.
+    const pickedEffectKeys = new Set<string>();
+    const effectKey = (upgrade: UpgradeConfig): string =>
+      upgrade.weaponId ? `${upgrade.stat}:${upgrade.weaponId}` : upgrade.stat;
+
+    const hasUnusedEffect = (pool: UpgradeConfig[]): boolean =>
+      pool.some((upgrade) => !pickedEffectKeys.has(effectKey(upgrade)));
 
     const takeRandom = (pool: UpgradeConfig[]): UpgradeConfig | undefined => {
-      if (pool.length === 0) {
+      const available: number[] = [];
+      for (let i = 0; i < pool.length; i += 1) {
+        if (!pickedEffectKeys.has(effectKey(pool[i]))) {
+          available.push(i);
+        }
+      }
+      if (available.length === 0) {
         return undefined;
       }
-      const idx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
-      return pool.splice(idx, 1)[0];
+      const slot = Math.min(available.length - 1, Math.floor(rng() * available.length));
+      const chosen = pool.splice(available[slot], 1)[0];
+      pickedEffectKeys.add(effectKey(chosen));
+      return chosen;
     };
 
-    // Roll among the rarities that still have cards and re-normalize their
-    // weights, so an empty bucket never feeds a forced slot.
+    // Roll among the rarities that still have cards with an unused effect and
+    // re-normalize their weights, so an empty bucket never feeds a forced slot.
     const rollRarity = (): UpgradeRarity | null => {
-      const eligible = RARITY_ORDER.filter((rarity) => buckets[rarity].length > 0);
+      const eligible = RARITY_ORDER.filter((rarity) => hasUnusedEffect(buckets[rarity]));
       if (eligible.length === 0) {
         return null;
       }
@@ -345,15 +363,29 @@ export class GameState {
       }
     }
 
-    // Last resort: repeatable stat boosts, distinct first, then any.
+    // Last resort: repeatable stat boosts with a fresh effect and id first,
+    // then fresh ids only, and finally any repeatable card.
     if (picked.length < count && repeatablePool.length > 0) {
-      const unused = repeatablePool.filter((u) => !pickedIds.has(u.id));
-      while (picked.length < count && unused.length > 0) {
-        const idx = Math.floor(rng() * unused.length);
-        const chosen = unused.splice(idx, 1)[0];
+      const unusedEffects = repeatablePool.filter(
+        (upgrade) => !pickedIds.has(upgrade.id) && !pickedEffectKeys.has(effectKey(upgrade)),
+      );
+      while (picked.length < count && unusedEffects.length > 0) {
+        const idx = Math.floor(rng() * unusedEffects.length);
+        const chosen = unusedEffects.splice(idx, 1)[0];
         picked.push(chosen);
         pickedIds.add(chosen.id);
+        pickedEffectKeys.add(effectKey(chosen));
       }
+
+      const unusedIds = repeatablePool.filter((upgrade) => !pickedIds.has(upgrade.id));
+      while (picked.length < count && unusedIds.length > 0) {
+        const idx = Math.floor(rng() * unusedIds.length);
+        const chosen = unusedIds.splice(idx, 1)[0];
+        picked.push(chosen);
+        pickedIds.add(chosen.id);
+        pickedEffectKeys.add(effectKey(chosen));
+      }
+
       while (picked.length < count) {
         const idx = Math.floor(rng() * repeatablePool.length);
         picked.push(repeatablePool[idx]);

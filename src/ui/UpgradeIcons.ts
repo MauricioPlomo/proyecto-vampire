@@ -7,6 +7,69 @@ interface Point2D {
   y: number;
 }
 
+/** Stats that get a vector emblem on the level-up cards (weapons use their sprite). */
+export type UpgradeStatIcon =
+  | 'damage'
+  | 'fireRate'
+  | 'moveSpeed'
+  | 'magnetRadius'
+  | 'maxHp'
+  | 'heal'
+  | 'coins'
+  | 'pierce'
+  | 'projectiles';
+
+/**
+ * Draws the level-up card medallion: the same forged octagon frame as the shop
+ * medallions around a crisp vector emblem for the card's stat (zero emojis).
+ */
+export function createUpgradeMedallion(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  size: number,
+  stat: UpgradeStatIcon,
+  accentColor: number,
+): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics({ x, y });
+  const r = size * 0.5;
+
+  drawOctagonFrame(gfx, r, accentColor);
+
+  const emblemScale = r * 0.62;
+  switch (stat) {
+    case 'damage':
+      drawEdgeBladeEmblem(gfx, emblemScale);
+      break;
+    case 'fireRate':
+      drawCadenceBoltEmblem(gfx, emblemScale);
+      break;
+    case 'moveSpeed':
+      drawWingedBootEmblem(gfx, emblemScale);
+      break;
+    case 'magnetRadius':
+      drawHorseshoeMagnetEmblem(gfx, emblemScale);
+      break;
+    case 'maxHp':
+      drawVitalityHeartEmblem(gfx, emblemScale);
+      break;
+    case 'heal':
+      drawHealingFlaskEmblem(gfx, emblemScale);
+      break;
+    case 'coins':
+      drawCoinStackEmblem(gfx, emblemScale);
+      break;
+    case 'pierce':
+      drawPiercingArrowEmblem(gfx, emblemScale);
+      break;
+    case 'projectiles':
+      drawProjectileFanEmblem(gfx, emblemScale);
+      break;
+  }
+
+  return gfx;
+}
+
 /**
  * Draws a forged octagonal medallion containing a dedicated crisp vector emblem
  * for a permanent meta-upgrade card (zero emojis, pure Phaser Graphics).
@@ -289,6 +352,122 @@ function drawHorseshoeMagnetEmblem(gfx: Phaser.GameObjects.Graphics, s: number):
   gfx.lineStyle(1.4, 0x99f6e4, 0.9);
   gfx.lineBetween(f1.x, f1.y, f2.x, f2.y);
   gfx.lineBetween(f2.x, f2.y, f3.x, f3.y);
+}
+
+function drawCadenceBoltEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  // Lightning bolt flanked by tempo marks: "fires faster".
+  const bolt: Point2D[] = [
+    { x: s * 0.14, y: -s * 0.94 },
+    { x: -s * 0.54, y: s * 0.1 },
+    { x: -s * 0.04, y: s * 0.06 },
+    { x: -s * 0.22, y: s * 0.94 },
+    { x: s * 0.54, y: -s * 0.12 },
+    { x: s * 0.06, y: -s * 0.06 },
+  ];
+  gfx.fillStyle(0xf1c453, 1);
+  gfx.fillPoints(bolt, true);
+  gfx.lineStyle(1.2, 0xfff7e0, 0.92);
+  gfx.strokePoints(bolt, true);
+
+  gfx.lineStyle(1.3, 0x8fb3c7, 0.85);
+  gfx.beginPath();
+  gfx.arc(0, 0, s * 1.02, -0.9, -0.2);
+  gfx.strokePath();
+  gfx.beginPath();
+  gfx.arc(0, 0, s * 1.02, 2.2, 2.9);
+  gfx.strokePath();
+}
+
+function drawHealingFlaskEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const body: Point2D[] = [
+    { x: -s * 0.2, y: -s * 0.9 },
+    { x: s * 0.2, y: -s * 0.9 },
+    { x: s * 0.2, y: -s * 0.42 },
+    { x: s * 0.64, y: s * 0.26 },
+    { x: s * 0.5, y: s * 0.86 },
+    { x: -s * 0.5, y: s * 0.86 },
+    { x: -s * 0.64, y: s * 0.26 },
+    { x: -s * 0.2, y: -s * 0.42 },
+  ];
+  gfx.fillStyle(0x1b2f2a, 1);
+  gfx.fillPoints(body, true);
+  gfx.lineStyle(1.4, 0xa7d8c3, 0.9);
+  gfx.strokePoints(body, true);
+
+  const liquid: Point2D[] = [
+    { x: -s * 0.56, y: s * 0.3 },
+    { x: s * 0.56, y: s * 0.3 },
+    { x: s * 0.44, y: s * 0.78 },
+    { x: -s * 0.44, y: s * 0.78 },
+  ];
+  gfx.fillStyle(UI_THEME.positive, 0.92);
+  gfx.fillPoints(liquid, true);
+  gfx.fillStyle(0xb9f6ca, 0.55);
+  gfx.fillEllipse(-s * 0.16, s * 0.42, s * 0.34, s * 0.12);
+
+  gfx.fillStyle(UI_THEME.bronze, 1);
+  gfx.fillRoundedRect(-s * 0.26, -s * 1.02, s * 0.52, s * 0.24, Math.max(2, s * 0.08));
+
+  const arm = s * 0.46;
+  const thick = Math.max(2, s * 0.16);
+  const crossY = s * 0.54;
+  gfx.fillStyle(0xf2ece1, 0.96);
+  gfx.fillRect(-thick / 2, crossY - arm / 2, thick, arm);
+  gfx.fillRect(-arm / 2, crossY - thick / 2, arm, thick);
+}
+
+function drawPiercingArrowEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const plate: Point2D[] = [
+    { x: -s * 0.92, y: -s * 0.72 },
+    { x: -s * 0.18, y: -s * 0.54 },
+    { x: -s * 0.18, y: s * 0.54 },
+    { x: -s * 0.92, y: s * 0.72 },
+  ];
+  gfx.fillStyle(0x544c41, 1);
+  gfx.fillPoints(plate, true);
+  gfx.lineStyle(1.1, 0xb8ae9c, 0.85);
+  gfx.strokePoints(plate, true);
+
+  gfx.lineStyle(Math.max(2, s * 0.16), 0xe8dfd0, 1);
+  gfx.lineBetween(-s * 0.7, s * 0.62, s * 0.62, -s * 0.56);
+
+  const head: Point2D[] = [
+    { x: s * 0.96, y: -s * 0.92 },
+    { x: s * 0.4, y: -s * 0.72 },
+    { x: s * 0.62, y: -s * 0.34 },
+  ];
+  gfx.fillStyle(UI_THEME.gold, 1);
+  gfx.fillPoints(head, true);
+  gfx.lineStyle(1, 0xfff3c4, 0.9);
+  gfx.strokePoints(head, true);
+
+  gfx.fillStyle(0xd96b52, 1);
+  gfx.fillTriangle(-s * 0.7, s * 0.62, -s * 0.98, s * 0.22, -s * 0.56, s * 0.48);
+}
+
+function drawProjectileFanEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const bolt: Point2D[] = [
+    { x: -s * 0.46, y: -s * 0.12 },
+    { x: s * 0.26, y: -s * 0.12 },
+    { x: s * 0.26, y: -s * 0.32 },
+    { x: s * 0.9, y: 0 },
+    { x: s * 0.26, y: s * 0.32 },
+    { x: s * 0.26, y: s * 0.12 },
+    { x: -s * 0.46, y: s * 0.12 },
+  ];
+  const angles = [-0.5, 0, 0.5];
+  for (let i = 0; i < angles.length; i += 1) {
+    const cosA = Math.cos(angles[i]);
+    const sinA = Math.sin(angles[i]);
+    const rotated = bolt.map((p) => ({
+      x: p.x * cosA - p.y * sinA - s * 0.12,
+      y: p.x * sinA + p.y * cosA,
+    }));
+    gfx.fillStyle(i === 1 ? UI_THEME.gold : 0xb8ae9c, 1);
+    gfx.fillPoints(rotated, true);
+    gfx.lineStyle(1, UI_THEME.voidBg, 0.75);
+    gfx.strokePoints(rotated, true);
+  }
 }
 
 function drawCoinStackEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {

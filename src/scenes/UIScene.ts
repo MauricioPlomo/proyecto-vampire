@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { gameConfig, parseHexColor, resolveSpriteVisual, upgradesData } from '../config';
+import { gameConfig, parseHexColor, resolveSpriteVisual, upgradesData, weaponsConfig } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import type { GameState } from '../core/GameState';
 import { clamp, computeJoystickOutput } from '../core/math';
@@ -16,6 +16,7 @@ import type { EraStatusSnapshot } from '../systems/EraSystem';
 import type { SaveSystem } from '../systems/SaveSystem';
 import type { DebugPanel } from '../ui/DebugPanel';
 import { LegendaryCardAura } from '../ui/LegendaryCardAura';
+import { createUpgradeMedallion, type UpgradeStatIcon } from '../ui/UpgradeIcons';
 import {
   animateStaggeredEntrance,
   createCraftedButton,
@@ -38,6 +39,19 @@ const CHEST_SEQUENCE_DURATION_MS = 900;
 const CHEST_BURST_MS = 580;
 const CHEST_SPARK_COUNT = 24;
 const CHEST_SPARK_TINTS = [0xfef08a, 0xefc368, 0xdba646, 0xffffff] as const;
+
+/** Map from card stat to the vector emblem drawn inside the level-up medallion. */
+const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>> = {
+  damage: 'damage',
+  fireRate: 'fireRate',
+  moveSpeed: 'moveSpeed',
+  magnetRadius: 'magnetRadius',
+  maxHp: 'maxHp',
+  heal: 'heal',
+  coins: 'coins',
+  pierce: 'pierce',
+  extraProjectile: 'projectiles',
+};
 
 interface ModalKeys {
   esc: Phaser.Input.Keyboard.Key;
@@ -1035,6 +1049,16 @@ export class UIScene extends Phaser.Scene {
     };
     paint(false);
 
+    // Top-center medallion: real weapon sprite with a glow, or a vector stat emblem.
+    const medallionSize = compact ? 30 : 54;
+    const medallionY = compact ? -height / 2 + 22 : -height / 2 + 50;
+    const medallionItems = this.createUpgradeMedallionVisual(
+      upgrade,
+      medallionY,
+      medallionSize,
+      borderNum,
+    );
+
     const hitZone = this.add
       .zone(0, 0, width, height)
       .setInteractive({ useHandCursor: true });
@@ -1078,7 +1102,7 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(1, 0.5);
 
     const cardTitle = this.add
-      .text(compact ? -width / 2 + 16 : 0, compact ? 2 : -18, upgrade.title, {
+      .text(compact ? -width / 2 + 16 : 0, compact ? -height / 2 + 50 : -6, upgrade.title, {
         fontFamily: UI_FONTS.DISPLAY,
         fontSize: compact ? '15px' : '17px',
         fontStyle: '600',
@@ -1090,7 +1114,7 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(compact ? 0 : 0.5, 0.5);
 
     const description = this.add
-      .text(compact ? -width / 2 + 16 : 0, compact ? 26 : 36, upgrade.description, {
+      .text(compact ? -width / 2 + 16 : 0, compact ? -height / 2 + 72 : 34, upgrade.description, {
         fontFamily: UI_FONTS.BODY,
         fontSize: compact ? '11px' : '12px',
         color: UI_THEME.textSecondary,
@@ -1104,6 +1128,7 @@ export class UIScene extends Phaser.Scene {
     cardContainer.add([
       surface,
       hitZone,
+      ...medallionItems,
       keycapBg,
       keyLabel,
       rarityBadge,
@@ -1126,6 +1151,43 @@ export class UIScene extends Phaser.Scene {
     });
 
     return { container: cardContainer, paint, legendaryAura };
+  }
+
+  private createUpgradeMedallionVisual(
+    upgrade: UpgradeConfig,
+    y: number,
+    size: number,
+    accentColor: number,
+  ): Phaser.GameObjects.GameObject[] {
+    if (upgrade.stat === 'unlockWeapon' && upgrade.weaponId) {
+      const weapon = weaponsConfig[upgrade.weaponId];
+      const visual = resolveSpriteVisual(
+        this.textures,
+        weapon?.textureKey ?? gameConfig.textures.circleKey,
+        weapon?.spritePath,
+      );
+
+      const halo = this.add.graphics();
+      halo.fillStyle(accentColor, 0.08);
+      halo.fillCircle(0, y, size * 0.66);
+      halo.fillStyle(accentColor, 0.16);
+      halo.fillCircle(0, y, size * 0.48);
+      halo.fillStyle(UI_THEME.voidBg, 0.96);
+      halo.fillCircle(0, y, size * 0.4);
+      halo.lineStyle(1.5, accentColor, 0.92);
+      halo.strokeCircle(0, y, size * 0.4);
+
+      const sprite = this.add.image(0, y, visual.textureKey);
+      if (visual.isCustomSprite) {
+        sprite.setDisplaySize(size * 0.7, size * 0.7);
+      } else {
+        sprite.setDisplaySize(size * 0.34, size * 0.34).setTint(accentColor);
+      }
+      return [halo, sprite];
+    }
+
+    const icon = UPGRADE_STAT_ICONS[upgrade.stat] ?? 'damage';
+    return [createUpgradeMedallion(this, 0, y, size, icon, accentColor)];
   }
 
   private refreshCardFocusVisuals(animateScale = true): void {
