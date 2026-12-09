@@ -20,7 +20,11 @@ import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
 import { erasData, gameConfig } from '../src/config';
 import { EraSystem } from '../src/systems/EraSystem';
-import { SaveSystem, type StorageLike } from '../src/systems/SaveSystem';
+import {
+  DEFAULT_USER_SETTINGS,
+  SaveSystem,
+  type StorageLike,
+} from '../src/systems/SaveSystem';
 
 interface MemoryStorage extends StorageLike {
   data: Map<string, string>;
@@ -441,6 +445,54 @@ describe('SaveSystem', () => {
     const reloaded = new SaveSystem(storage, 'record-save');
     expect(reloaded.getRecord().runs).toBe(3);
     expect(reloaded.getRecord().victories).toBe(1);
+  });
+
+  it('starts with the default settings and sanitizes stored values', () => {
+    const storage = createMemoryStorage();
+    const fresh = new SaveSystem(storage, 'settings-defaults');
+    expect(fresh.getSettings()).toEqual(DEFAULT_USER_SETTINGS);
+
+    storage.setItem(
+      'settings-corrupt',
+      JSON.stringify({
+        version: 2,
+        coins: 10,
+        metaUpgrades: {},
+        settings: {
+          musicVolume: 1.7,
+          sfxVolume: -0.2,
+          showDamageNumbers: 'yes',
+          screenShake: false,
+          devToolsEnabled: true,
+        },
+      }),
+    );
+
+    const sanitized = new SaveSystem(storage, 'settings-corrupt').getSettings();
+    expect(sanitized.musicVolume).toBe(1);
+    expect(sanitized.sfxVolume).toBe(0);
+    expect(sanitized.showDamageNumbers).toBe(true);
+    expect(sanitized.screenShake).toBe(false);
+    expect(sanitized.showFps).toBe(true);
+    expect(sanitized.devToolsEnabled).toBe(true);
+  });
+
+  it('snaps volume settings to 10% steps and persists them', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'settings-update');
+
+    save.updateSettings({ musicVolume: 0.37, sfxVolume: 0.52, showFps: false });
+    expect(save.getSettings().musicVolume).toBe(0.4);
+    expect(save.getSettings().sfxVolume).toBe(0.5);
+    expect(save.getSettings().showFps).toBe(false);
+
+    const reloaded = new SaveSystem(storage, 'settings-update');
+    expect(reloaded.getSettings()).toMatchObject({
+      musicVolume: 0.4,
+      sfxVolume: 0.5,
+      showFps: false,
+      showDamageNumbers: true,
+    });
   });
 
   it('coalesces coin saves and flushes them on demand', () => {

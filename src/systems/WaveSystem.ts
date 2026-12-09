@@ -123,6 +123,22 @@ export class WaveSystem {
     return this.autoSpawnEnabled;
   }
 
+  /** Dev helper: removes every live enemy without drops or kill rewards. */
+  public clearEnemies(): number {
+    const active = this.enemyPool.active;
+    let cleared = 0;
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const enemy = active[i];
+      if (enemy.active) {
+        enemy.deactivate();
+        cleared += 1;
+      }
+      this.enemyPool.releaseAt(i);
+    }
+    this.typeCounts.clear();
+    return cleared;
+  }
+
   /** Advances periodic wave spawning and periodic random events while respecting caps. */
   public update(
     dtMs: number,

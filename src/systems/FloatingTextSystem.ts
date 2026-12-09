@@ -9,6 +9,7 @@ import { FloatingDamageText } from '../entities/FloatingDamageText';
 export class FloatingTextSystem {
   private readonly pool: ObjectPool<FloatingDamageText>;
   private spawnSeq = 0;
+  private showDamageNumbers = true;
 
   constructor(scene: Phaser.Scene, maxCapacity: number) {
     const safeCapacity = Math.max(1, maxCapacity);
@@ -29,13 +30,24 @@ export class FloatingTextSystem {
     return this.pool.activeCount;
   }
 
+  /** Toggles combat damage numbers; world labels (heals, events) stay visible. */
+  public setDamageNumbersVisible(visible: boolean): void {
+    this.showDamageNumbers = visible;
+  }
+
   public spawnDamage(x: number, y: number, amount: number, color = '#fde047'): void {
+    if (!this.showDamageNumbers) {
+      return;
+    }
     const rounded = Math.max(1, Math.round(amount));
     this.spawnLabel(x + (Math.random() - 0.5) * 14, y - 14, `${rounded}`, color);
   }
 
   /** Spawns a vivid red negative damage number (`-X`) above the player. */
   public spawnPlayerDamage(x: number, y: number, amount: number, color = '#ff4d4d'): void {
+    if (!this.showDamageNumbers) {
+      return;
+    }
     const rounded = Math.max(1, Math.round(amount));
     this.spawnLabel(x + (Math.random() - 0.5) * 10, y - 22, `-${rounded}`, color);
   }

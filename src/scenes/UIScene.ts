@@ -8,6 +8,7 @@ import type {
   EraConfig,
   RandomEventStartedPayload,
   UpgradeConfig,
+  UserSettings,
   Vec2,
   VirtualJoystickState,
 } from '../core/types';
@@ -17,6 +18,7 @@ import type { SaveSystem } from '../systems/SaveSystem';
 import type { DebugPanel } from '../ui/DebugPanel';
 import { LegendaryCardAura } from '../ui/LegendaryCardAura';
 import { createUpgradeMedallion, type UpgradeStatIcon } from '../ui/UpgradeIcons';
+import { SettingsModal } from '../ui/SettingsModal';
 import {
   animateStaggeredEntrance,
   createCraftedButton,
@@ -180,6 +182,8 @@ export class UIScene extends Phaser.Scene {
   private chestSequence?: ChestSequenceState;
 
   private debugPanel?: DebugPanel;
+  private settingsModal?: SettingsModal;
+  private showFps = true;
   private modalKeys?: ModalKeys;
   private activePointerId: number | null = null;
   private originX = 0;
@@ -235,6 +239,8 @@ export class UIScene extends Phaser.Scene {
     this.ultimatePulseTween = undefined;
     this.ultimateWasReady = false;
     this.lastUltimatePercent = -1;
+    this.settingsModal = undefined;
+    this.showFps = true;
   }
 
   public create(): void {
@@ -269,20 +275,21 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.on(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
+    this.game.events.on(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.bindKeyboardShortcuts();
 
-    if (import.meta.env.DEV) {
-      void import('../ui/DebugPanel').then(({ DebugPanel: DevPanel }) => {
-        if (this.isShutDown || !this.scene.isActive(SCENE_KEYS.UI)) {
-          return;
-        }
-        this.debugPanel = new DevPanel(this);
-        const vp = getLogicalViewport(this.scale);
-        this.debugPanel.setLayout(vp.width, vp.height);
-      });
+    const initialSettings = this.getSaveSystem()?.getSettings();
+    if (initialSettings) {
+      this.showFps = initialSettings.showFps;
+      this.fpsText?.setVisible(this.showFps);
+      this.getAudioSystem()?.setVolumes(
+        initialSettings.musicVolume,
+        initialSettings.sfxVolume,
+      );
     }
+    this.syncDebugPanel();
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
@@ -314,7 +321,7 @@ export class UIScene extends Phaser.Scene {
     }
     this.fpsAccumulatorMs = 0;
 
-    if (this.fpsText) {
+    if (this.fpsText && this.showFps) {
       const fps = Math.round(this.game.loop.actualFps);
       this.fpsText.setText(`${fps} FPS`);
       this.fpsText.setColor(this.getFpsColor(fps));
@@ -697,6 +704,59 @@ export class UIScene extends Phaser.Scene {
     return this.registry.get(REGISTRY_KEYS.AUDIO_SYSTEM) as AudioSystem | undefined;
   }
 
+  private getSaveSystem(): SaveSystem | undefined {
+    return this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
+  }
+
+  private syncDebugPanel(): void {
+    const enabled =
+      import.meta.env.DEV || (this.getSaveSystem()?.getSettings().devToolsEnabled ?? false);
+    if (!enabled) {
+      this.debugPanel?.destroy();
+      this.debugPanel = undefined;
+      return;
+    }
+    if (this.debugPanel) {
+      return;
+    }
+    void import('../ui/DebugPanel').then(({ DebugPanel: DevPanel }) => {
+      if (this.isShutDown || this.debugPanel || !this.scene.isActive(SCENE_KEYS.UI)) {
+        return;
+      }
+      this.debugPanel = new DevPanel(this);
+      const vp = getLogicalViewport(this.scale);
+      this.debugPanel.setLayout(vp.width, vp.height);
+    });
+  }
+
+  private onSettingsChanged(settings: UserSettings): void {
+    this.showFps = settings.showFps;
+    this.fpsText?.setVisible(settings.showFps);
+    this.getAudioSystem()?.setVolumes(settings.musicVolume, settings.sfxVolume);
+    this.syncDebugPanel();
+  }
+
+  private openSettingsModal(): void {
+    const save = this.getSaveSystem();
+    if (!save) {
+      return;
+    }
+    this.pauseContainer?.setVisible(false);
+    this.settingsModal?.destroy();
+    this.settingsModal = new SettingsModal(this, {
+      saveSystem: save,
+      audioSystem: this.getAudioSystem(),
+      depth: 340,
+      onClose: () => {
+        this.settingsModal = undefined;
+        if (this.activeModal === 'pause') {
+          this.pauseContainer?.setVisible(true);
+        }
+      },
+      onProgressReset: () => this.createTopRightControls(),
+    });
+  }
+
   private toggleAudioMute(): void {
     const audio = this.getAudioSystem();
     if (!audio) {
@@ -881,7 +941,7 @@ export class UIScene extends Phaser.Scene {
 
     const { width, height, dpr } = getLogicalViewport(this.scale);
     const panelWidth = Math.min(344, width - 32);
-    const panelHeight = 304;
+    const panelHeight = 364;
     const cx = width / 2;
     const cy = height / 2;
 
@@ -901,7 +961,7 @@ export class UIScene extends Phaser.Scene {
     });
 
     const title = this.add
-      .text(cx, cy - 110, 'Pausa', {
+      .text(cx, cy - 140, 'Pausa', {
         fontFamily: UI_FONTS.DISPLAY,
         fontSize: '26px',
         fontStyle: '600',
@@ -910,10 +970,10 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const divider = drawBronzeDivider(this, cx, cy - 84, 64, 0.55);
+    const divider = drawBronzeDivider(this, cx, cy - 114, 64, 0.55);
 
     const hint = this.add
-      .text(cx, cy - 64, 'W/S o flechas • Enter para confirmar', {
+      .text(cx, cy - 94, 'W/S o flechas • Enter para confirmar', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '12px',
         color: UI_THEME.textSecondary,
@@ -930,21 +990,28 @@ export class UIScene extends Phaser.Scene {
       action: () => void;
     }> = [
       {
-        y: cy - 14,
+        y: cy - 52,
         label: 'Reanudar',
         variant: 'primary',
         fontSize: 15,
         action: () => this.resumeFromPause(),
       },
       {
-        y: cy + 42,
+        y: cy + 4,
+        label: 'Ajustes',
+        variant: 'secondary',
+        fontSize: 14,
+        action: () => this.openSettingsModal(),
+      },
+      {
+        y: cy + 60,
         label: 'Reiniciar partida',
         variant: 'danger',
         fontSize: 14,
         action: () => this.restartGame(),
       },
       {
-        y: cy + 98,
+        y: cy + 116,
         label: 'Menú principal',
         variant: 'secondary',
         fontSize: 14,
@@ -1486,6 +1553,9 @@ export class UIScene extends Phaser.Scene {
   }
 
   private confirmModalSelection(): void {
+    if (this.settingsModal) {
+      return;
+    }
     if (this.isWithinSafetyLock()) {
       return;
     }
@@ -1663,6 +1733,10 @@ export class UIScene extends Phaser.Scene {
   }
 
   private togglePauseMenu(): void {
+    if (this.settingsModal) {
+      this.settingsModal.close();
+      return;
+    }
     if (this.isPlayerDying || this.activeModal === 'levelup' || this.activeModal === 'chest') {
       return;
     }
@@ -1732,6 +1806,8 @@ export class UIScene extends Phaser.Scene {
     this.pauseOptions = [];
     this.pauseContainer?.setVisible(false);
     this.levelUpContainer?.setVisible(false);
+    this.settingsModal?.destroy();
+    this.settingsModal = undefined;
     this.resetAllInputs();
   }
 
@@ -1930,9 +2006,11 @@ export class UIScene extends Phaser.Scene {
     seq.flashRing.setPosition(seq.baseX, seq.baseY).setScale(0.4).setAlpha(0.95).setVisible(true);
     seq.flashBackdrop.setAlpha(0.28);
 
-    this.cameras.main.shake(220, 0.0065);
-    const gameScene = this.scene.get(SCENE_KEYS.GAME) as Phaser.Scene | undefined;
-    gameScene?.cameras?.main?.shake(220, 0.0055);
+    if (this.getSaveSystem()?.getSettings().screenShake ?? true) {
+      this.cameras.main.shake(220, 0.0065);
+      const gameScene = this.scene.get(SCENE_KEYS.GAME) as Phaser.Scene | undefined;
+      gameScene?.cameras?.main?.shake(220, 0.0055);
+    }
 
     for (let i = 0; i < seq.sparks.length; i += 1) {
       seq.sparks[i].sprite
@@ -2101,6 +2179,7 @@ export class UIScene extends Phaser.Scene {
       height - margin - this.ultimateButtonSize / 2,
     );
     this.debugPanel?.setLayout(width, height);
+    this.settingsModal?.layout();
 
     if (this.activeModal === 'pause') {
       this.rebuildPauseMenuLayout(false);
@@ -2207,7 +2286,11 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.EVENT_WAVE_STARTED, this.onEventWaveStarted, this);
     this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.off(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
+    this.game.events.off(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
+
+    this.settingsModal?.destroy();
+    this.settingsModal = undefined;
 
     this.ultimatePulseTween?.stop();
     this.ultimatePulseTween = undefined;

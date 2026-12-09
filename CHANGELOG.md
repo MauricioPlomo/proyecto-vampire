@@ -2,6 +2,19 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 23:59 — Ajustes persistentes y pestaña lateral de desarrollo
+### Añadido
+- `UserSettings` en `core/types` y `settings` en `SaveSystem`: música y efectos al 80%, números de daño, temblor de cámara y FPS activos, pestaña DEV desactivada; `updateSettings` sanea, redondea volúmenes a pasos del 10% y persiste al instante.
+- `ui/SettingsModal.ts` reutilizable con estética obsidiana/bronce/oro: barras −/+ con porcentaje y prueba de sonido, interruptores `[ON]/[OFF]`, reset de progreso en dos pasos (conserva ajustes) y toggle de pestaña Desarrollador.
+- Botón AJUSTES junto a JUGAR en `MenuScene` y entrada Ajustes en el menú de pausa de `UIScene`; Escape cierra el modal y devuelve a la pausa.
+- Pestaña `[DEV]` plegable en el borde derecho de la partida, visible con `import.meta.env.DEV` o `devToolsEnabled`, con bloques Estado (Inmortalidad, Spawn, Curar 100% HP), Progresión (Nivel, Siguiente Era, Reloj 15m/90s, +500 monedas, Reset tienda) e Invocaciones (rompible, perk, cofre, jefe, +100 enemigos, limpiar enemigos).
+- Tests de saneado, valores por defecto y persistencia de ajustes; `npm test` pasa a 28/28.
+
+### Modificado
+- `AudioSystem`: `musicGain` y `sfxGain` independientes bajo el maestro, escalados por los ajustes y afectados por el silencio global `M`.
+- `FloatingTextSystem`, `GameScene` y `UIScene`: los números de daño, los temblores de cámara y el contador de FPS obedecen los interruptores en caliente.
+- `EraSystem.forceNextEra` y `WaveSystem.clearEnemies` dan soporte a los atajos de la pestaña DEV.
+
 ## 2026-12-09 23:55 — Cataclismo Cronológico y evolución de era estilo Saiyan
 ### Añadido
 - Medidor de últi 0–100 en `GameState` (`+0,6` por kill, `+0,4` por gema, `+6` por jefe) y medallón interactivo en el HUD inferior derecho con anillo de carga, atajo `E`, clic/táctil y pulso dorado al 100%.

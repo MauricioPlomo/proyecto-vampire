@@ -233,6 +233,16 @@ export interface MetaRunBonuses {
   coinGain: number;
 }
 
+/** Persistent user preferences stored alongside the run save. */
+export interface UserSettings {
+  musicVolume: number;
+  sfxVolume: number;
+  showDamageNumbers: boolean;
+  screenShake: boolean;
+  showFps: boolean;
+  devToolsEnabled: boolean;
+}
+
 export type EnemyArchetype = 'chaser' | 'shooter' | 'charger' | 'boss';
 
 export interface EnemyConfig {

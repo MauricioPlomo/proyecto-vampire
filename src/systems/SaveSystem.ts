@@ -1,11 +1,21 @@
 import { computeRunScore, createEmptyRecord, type RunRecord, type RunResult } from '../core/records';
-import type { MetaRunBonuses, MetaUpgradeConfig } from '../core/types';
+import type { MetaRunBonuses, MetaUpgradeConfig, UserSettings } from '../core/types';
+
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  musicVolume: 0.8,
+  sfxVolume: 0.8,
+  showDamageNumbers: true,
+  screenShake: true,
+  showFps: true,
+  devToolsEnabled: false,
+};
 
 export interface SaveData {
   version: number;
   coins: number;
   metaUpgrades: Record<string, number>;
   record: RunRecord;
+  settings: UserSettings;
 }
 
 export interface StorageLike {
@@ -41,6 +51,28 @@ export class SaveSystem {
   /** Best-run record used by the menu and game-over screens as a replay hook. */
   public getRecord(): RunRecord {
     return this.data.record;
+  }
+
+  /** Current persistent preferences; never mutate the returned object directly. */
+  public getSettings(): Readonly<UserSettings> {
+    return this.data.settings;
+  }
+
+  /**
+   * Merges and sanitizes a settings patch (volumes snapped to 10% steps) and
+   * writes it immediately, since preferences change rarely and must survive a
+   * crash or tab close right after closing the modal.
+   */
+  public updateSettings(patch: Partial<UserSettings>): Readonly<UserSettings> {
+    this.data.settings = this.sanitizeSettings({ ...this.data.settings, ...patch });
+    this.flush();
+    return this.data.settings;
+  }
+
+  public resetSettings(): Readonly<UserSettings> {
+    this.data.settings = { ...DEFAULT_USER_SETTINGS };
+    this.flush();
+    return this.data.settings;
   }
 
   /**
@@ -154,6 +186,40 @@ export class SaveSystem {
     this.flush();
   }
 
+  /** Resets coins, shop upgrades and records while keeping the user's settings. */
+  public resetProgress(): void {
+    const settings = this.data.settings;
+    this.data = this.createEmptySave();
+    this.data.settings = settings;
+    this.flush();
+  }
+
+  private sanitizeSettings(raw?: Partial<UserSettings> | null): UserSettings {
+    const source = raw ?? {};
+
+    const volume = (value: unknown, fallback: number): number => {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return fallback;
+      }
+      // Slider steps are 10%, so 0.37 becomes 0.4 and out-of-range values clamp.
+      return Math.round(Math.min(1, Math.max(0, value)) * 10) / 10;
+    };
+    const flag = (value: unknown, fallback: boolean): boolean =>
+      typeof value === 'boolean' ? value : fallback;
+
+    return {
+      musicVolume: volume(source.musicVolume, DEFAULT_USER_SETTINGS.musicVolume),
+      sfxVolume: volume(source.sfxVolume, DEFAULT_USER_SETTINGS.sfxVolume),
+      showDamageNumbers: flag(
+        source.showDamageNumbers,
+        DEFAULT_USER_SETTINGS.showDamageNumbers,
+      ),
+      screenShake: flag(source.screenShake, DEFAULT_USER_SETTINGS.screenShake),
+      showFps: flag(source.showFps, DEFAULT_USER_SETTINGS.showFps),
+      devToolsEnabled: flag(source.devToolsEnabled, DEFAULT_USER_SETTINGS.devToolsEnabled),
+    };
+  }
+
   /** Clears only the best-run record, keeping coins and shop upgrades. */
   public resetRecord(): void {
     this.data.record = createEmptyRecord();
@@ -256,6 +322,7 @@ export class SaveSystem {
       coins,
       metaUpgrades: cleanUpgrades,
       record,
+      settings: this.sanitizeSettings(raw?.settings),
     };
   }
 
@@ -265,6 +332,7 @@ export class SaveSystem {
       coins: 0,
       metaUpgrades: {},
       record: createEmptyRecord(),
+      settings: { ...DEFAULT_USER_SETTINGS },
     };
   }
 

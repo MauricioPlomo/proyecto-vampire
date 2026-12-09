@@ -23,6 +23,7 @@ export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private sfxGain: GainNode | null = null;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
   private musicRunning = false;
   private musicEraId = 'stone';
@@ -41,9 +42,10 @@ export class AudioSystem {
   private noiseBuffer: AudioBuffer | null = null;
 
   private readonly masterVolume = 0.24;
-  // The music bus carries the whole loop, so it needs a real level: at 0.11 the
-  // per-note envelopes were inaudible next to the SFX bus.
-  private readonly musicVolume = 0.6;
+  // Music bus headroom: the user setting multiplies this level (0.8 → 0.6).
+  private readonly musicBusLevel = 0.75;
+  private musicLevel = 0.8;
+  private sfxLevel = 0.8;
 
   private readonly onUserGesture = (): void => {
     this.unlock();
@@ -79,14 +81,38 @@ export class AudioSystem {
         0.015,
       );
     }
+    this.applyBusGains();
+  }
+
+  /** Applies the independent music/SFX settings on top of the global mute. */
+  private applyBusGains(): void {
+    if (!this.ctx) {
+      return;
+    }
+    const now = this.ctx.currentTime;
     if (this.musicGain) {
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setTargetAtTime(
-        this.muted ? 0 : this.musicVolume,
+        this.muted ? 0 : this.musicLevel * this.musicBusLevel,
         now,
         0.015,
       );
     }
+    if (this.sfxGain) {
+      this.sfxGain.gain.cancelScheduledValues(now);
+      this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxLevel, now, 0.015);
+    }
+  }
+
+  /** Sets both independent buses; values are clamped to 0..1. */
+  public setVolumes(musicVolume: number, sfxVolume: number): void {
+    this.musicLevel = Math.min(1, Math.max(0, Number.isFinite(musicVolume) ? musicVolume : 0.8));
+    this.sfxLevel = Math.min(1, Math.max(0, Number.isFinite(sfxVolume) ? sfxVolume : 0.8));
+    this.applyBusGains();
+  }
+
+  public getVolumes(): { musicVolume: number; sfxVolume: number } {
+    return { musicVolume: this.musicLevel, sfxVolume: this.sfxLevel };
   }
 
   public toggleMute(): boolean {
@@ -113,6 +139,10 @@ export class AudioSystem {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
       this.masterGain.connect(this.ctx.destination);
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = this.muted ? 0 : this.sfxLevel;
+      this.sfxGain.connect(this.masterGain);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -495,7 +525,7 @@ export class AudioSystem {
 
     if (!this.musicGain) {
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.muted ? 0 : this.musicVolume;
+      this.musicGain.gain.value = this.muted ? 0 : this.musicLevel * this.musicBusLevel;
       this.musicGain.connect(this.masterGain);
     }
 
@@ -597,6 +627,7 @@ export class AudioSystem {
       window.removeEventListener('keydown', this.onUserGesture);
     }
     this.musicGain = null;
+    this.sfxGain = null;
     this.noiseBuffer = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
@@ -647,7 +678,7 @@ export class AudioSystem {
 
     source.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.sfxGain ?? this.masterGain);
 
     source.start(startTime);
     source.stop(startTime + durationSec + 0.01);
@@ -676,7 +707,7 @@ export class AudioSystem {
     startTime: number,
     destination: AudioNode | null = null,
   ): void {
-    const target = destination ?? this.masterGain;
+    const target = destination ?? this.sfxGain ?? this.masterGain;
     if (!target) {
       return;
     }

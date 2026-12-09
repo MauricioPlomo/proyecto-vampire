@@ -134,7 +134,7 @@ export class CombatSystem {
 
     this.fxSystem?.ultimateShockwave(player.x, player.y, radius, color);
     this.audioSystem?.playUltimate();
-    camera.shake(420, 0.012);
+    // The shake is applied by GameScene so it can respect the user setting.
     camera.flash(200, 220, 245, 255);
     return true;
   }

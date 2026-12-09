@@ -201,6 +201,25 @@ export class EraSystem {
     return true;
   }
 
+  /**
+   * Dev helper: skips the era clock and performs the next era transition right
+   * away, including its palette, enemy roster, sprite and cinematic event.
+   */
+  public forceNextEra(): boolean {
+    if (this.finalBossSpawned) {
+      return false;
+    }
+    const nextIndex = this.currentEraIndex + 1;
+    if (nextIndex >= this.erasData.eras.length) {
+      return false;
+    }
+    this.pendingAdvance = null;
+    this.eraElapsedMs = 0;
+    this.advanceToEra(nextIndex);
+    this.syncStatusSnapshot();
+    return true;
+  }
+
   /** Spawns the current era's Boss immediately (used by DebugPanel). */
   public spawnCurrentEraBoss(camera: Phaser.Cameras.Scene2D.Camera): void {
     const era = this.erasData.eras[this.currentEraIndex];

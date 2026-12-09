@@ -14,7 +14,7 @@ src/
 ├── scenes/        BootScene, GameOverScene, GameScene, MenuScene, UIScene
 ├── systems/       AudioSystem, CombatSystem, EraSystem, FloatingTextSystem, FxSystem, InfiniteGridSystem,
 │                  InputSystem, ObstacleSystem, PickupSystem, SaveSystem, WaveSystem
-└── ui/            DebugPanel, LegendaryCardAura, UpgradeIcons, theme
+└── ui/            DebugPanel, LegendaryCardAura, SettingsModal, UpgradeIcons, theme
 ```
 Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `tests/core.test.ts`, `scripts/build-sprites.mjs`, `.agents/rules/{project-state,git-push}.md`, `.github/workflows/deploy.yml`.
 
@@ -37,19 +37,20 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
 - **`PickupSystem`**: props, cofres, pickups, gemas y monedas; `isSpawnBlocked` empuja cualquier rompible fuera de rocas/muros (inicial, periódico y debug).
 - **`WaveSystem`**: spawns fuera de cámara con margen `1/zoom`, pesos por arquetipo, reciclaje por distancia², eventos 35–45 s, jefes; sin spawns dentro de la escenografía y como máximo un jefe vivo (`spawnBoss` rechaza duplicados).
 - **`EraSystem`**: reloj de 3 eras, paletas con crossfade, jefes por era y final, escalado de dificultad; al agotarse el reloj aparece el jefe y el avance queda sellado (`bossGateActive`) hasta derrotarlo, con el tiempo de espera contado para la puntuación; emite `ERA_CHANGED` (música y fusiones reaccionan).
-- **`AudioSystem`**: Web Audio sin archivos; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead que se reanuda en el primer gesto con volumen equilibrado frente a los SFX) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión, récord, `playUltimate` (sub drop + estruendo metálico + acorde) y `playEvolutionCharge`/`playEvolutionClimax`. Silencio único (`setMuted`/`toggleMute`): baja las ganancias de música y efectos, y al silenciar omite la programación de notas.
-- **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja y `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`), `submitRun`, saneado y migración desde saves v1; `addCoins` agrupa el volcado cada `1500 ms` y `flush()` fuerza escritura inmediata (pausa, tienda, fin de partida).
-- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `MenuScene` (forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, medallón de últi clicable/táctil y tecla `E` con anillo de carga y pulso al 100%, pausa, 3 cartas con medallón — sprite de arma o icono vectorial de `UpgradeIcons` —, cofres, joystick); `GameScene` añade el Cataclismo con micro-slowmo de 150 ms y la cinemática de evolución de era (1,3 s: zoom ×1,45 progresivo, vibración, pilares/rayos ADD, destello, sprite nuevo, onda de repulsión e invulnerabilidad de 1,6 s), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` solo DEV.
+- **`AudioSystem`**: Web Audio sin archivos; buses independientes `musicGain` y `sfxGain` bajo `masterGain`, escalados por `musicVolume` (nivel 0,75 de headroom) y `sfxVolume` con `setVolumes`; música procedural por era (`startMusic/setMusicEra/stopMusic`, arpegio+bajo+pad, scheduler con lookahead que se reanuda en el primer gesto) y SFX de disparo, impacto, kill, moneda, gema en racha, cofre, legendaria, evento, jefe, muerte, fusión, récord, `playUltimate` (sub drop + estruendo metálico + acorde) y `playEvolutionCharge`/`playEvolutionClimax`. Silencio único (`setMuted`/`toggleMute`) sobre ambos buses y omisión de notas mientras está silenciado.
+- **`SaveSystem`**: `localStorage` v2 con monedas, niveles de forja, `record` (`score/kills/level/survivedMs/eraIndex/victory/runs/victories`) y `settings` (`musicVolume`/`sfxVolume` 0,8; `showDamageNumbers`/`screenShake`/`showFps` a `true`; `devToolsEnabled` a `false`), `submitRun`, `updateSettings` con saneado y pasos de 10%, `resetProgress` (conserva ajustes), migración desde saves v1; `addCoins` agrupa el volcado cada `1500 ms` y `flush()` fuerza escritura inmediata (pausa, tienda, fin de partida).
+- **`FloatingTextSystem`**: pool acotado de 40 textos con reciclaje del más antiguo; `setDamageNumbersVisible(false)` silencia solo los números de daño, manteniendo avisos de curación/eventos.
+- **UI/escenas**: `main.ts` HiDPI (`dpr ≤ 2`), `theme.ts`, `SettingsModal` reutilizable (volúmenes −/+ al 10% con prueba de SFX, interruptores ON/OFF, reset de progreso en dos pasos y toggle de pestaña DEV), `MenuScene` (Jugar + Ajustes en la misma fila, forja + insignia de récord + mute + música ambiental), `UIScene` (HUD con barra de jefe y aviso `DERROTA AL JEFE`, medallón de últi clicable/táctil y tecla `E` con anillo de carga y pulso al 100%, pausa, 3 cartas con medallón — sprite de arma o icono vectorial de `UpgradeIcons` —, cofres, menú de pausa con Ajustes, joystick); `GameScene` añade el Cataclismo con micro-slowmo de 150 ms y la cinemática de evolución de era (1,3 s: zoom ×1,45 progresivo, vibración, pilares/rayos ADD, destello, sprite nuevo, onda de repulsión e invulnerabilidad de 1,6 s), `GameOverScene` (resumen, puntuación, mejor marca y aviso de récord), `DebugPanel` con pestaña lateral `[DEV]` plegable (Estado, Progresión e Invocaciones) visible con `import.meta.env.DEV` o `settings.devToolsEnabled`.
 
 ## Assets (`public/assets/`, 38 PNG, `953 KB`)
 - Suelos 128×128 tileables (`stone`, `medieval`, `future`), 35 entidades/props/armas con alfa real, pipeline `scripts/build-sprites.mjs` (`sharp`). Respaldo geométrico sin 404.
 
 ## Verificación
-- `npm run typecheck` OK · `npm test` **26/26** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
+- `npm run typecheck` OK · `npm test` **28/28** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK.
 - Deploy automático a GitHub Pages en cada push a `main`.
 
 ## Pendientes
-- [ ] Prueba visual/interactiva en navegador: relámpago en zigzag, música al primer gesto, probabilidades de rareza y las 6 armas.
+- [ ] Prueba visual/interactiva en navegador: modal de Ajustes en menú y pausa, buses de audio, pestaña DEV en build de producción y las mecánicas anteriores.
 - [ ] Balance de armas nuevas y fusiones (orbitales/cadena pueden dominar el late game).
 - [ ] Atlas de frames para jugador y jefes (hoy animación procedural).
 - [ ] Mecánicas de `APUNTES.txt`: escuadrón evolutivo y núcleo civilizatorio en `(0, 0)`.

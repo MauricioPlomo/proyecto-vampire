@@ -16,6 +16,7 @@ import {
   UI_FONTS,
   UI_THEME,
 } from '../ui/theme';
+import { SettingsModal } from '../ui/SettingsModal';
 import { createMetaUpgradeMedallion } from '../ui/UpgradeIcons';
 
 export interface MenuShopLayoutMetrics {
@@ -157,11 +158,13 @@ export class MenuScene extends Phaser.Scene {
   private gridGraphics?: Phaser.GameObjects.Graphics;
   private saveSystem?: SaveSystem;
   private audioSystem?: AudioSystem;
+  private settingsModal?: SettingsModal;
   private openedAtMs = 0;
   private animateOnNextRebuild = true;
 
   private playKeyEnter?: Phaser.Input.Keyboard.Key;
   private playKeySpace?: Phaser.Input.Keyboard.Key;
+  private settingsKeyEsc?: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super(SCENE_KEYS.MENU);
@@ -170,6 +173,7 @@ export class MenuScene extends Phaser.Scene {
   public init(): void {
     this.openedAtMs = performance.now();
     this.animateOnNextRebuild = true;
+    this.settingsModal = undefined;
 
     const existingSave = this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
     if (existingSave) {
@@ -191,6 +195,10 @@ export class MenuScene extends Phaser.Scene {
     this.container = this.add.container(0, 0).setDepth(5);
 
     this.rebuildLayout();
+    const storedSettings = this.saveSystem?.getSettings();
+    if (storedSettings) {
+      this.audioSystem?.setVolumes(storedSettings.musicVolume, storedSettings.sfxVolume);
+    }
     // Ambient loop: the scheduler waits for the first user gesture before audio starts.
     this.audioSystem?.startMusic('stone');
     // Autoplay policies keep the context suspended until a gesture: resume it
@@ -206,6 +214,11 @@ export class MenuScene extends Phaser.Scene {
       this.playKeySpace = keyboard.addKey(KeyCodes.SPACE, true);
       this.playKeyEnter.on(Phaser.Input.Keyboard.Events.DOWN, this.tryStartRun, this);
       this.playKeySpace.on(Phaser.Input.Keyboard.Events.DOWN, this.tryStartRun, this);
+
+      this.settingsKeyEsc = keyboard.addKey(KeyCodes.ESC, true);
+      this.settingsKeyEsc.on(Phaser.Input.Keyboard.Events.DOWN, () => {
+        this.settingsModal?.close();
+      });
     }
 
     this.scale.on(Phaser.Scale.Events.RESIZE, this.rebuildLayout, this);
@@ -339,11 +352,21 @@ export class MenuScene extends Phaser.Scene {
     }
     this.container.add(headerGroup);
 
-    // Primary crafted Play CTA
+    // Primary crafted Play CTA with the settings entry beside it.
+    const settingsW = layout.isVeryShort ? 100 : 118;
+    const rowGap = 10;
+    const playW = Math.min(
+      layout.playW,
+      Math.max(170, layout.width - layout.margin * 2 - settingsW - rowGap),
+    );
+    const rowW = playW + rowGap + settingsW;
+    const playX = cx - rowW / 2 + playW / 2;
+    const settingsX = cx + rowW / 2 - settingsW / 2;
+
     const playButton = createCraftedButton(this, {
-      x: cx,
+      x: playX,
       y: layout.playY,
-      width: layout.playW,
+      width: playW,
       height: layout.playH,
       label: 'Jugar',
       variant: 'primary',
@@ -351,7 +374,18 @@ export class MenuScene extends Phaser.Scene {
       radius: 8,
       onClick: () => this.tryStartRun(),
     });
-    this.container.add(playButton);
+    const settingsButton = createCraftedButton(this, {
+      x: settingsX,
+      y: layout.playY,
+      width: settingsW,
+      height: layout.playH,
+      label: 'Ajustes',
+      variant: 'secondary',
+      fontSize: layout.isVeryShort ? 12 : 13,
+      radius: 8,
+      onClick: () => this.openSettingsModal(),
+    });
+    this.container.add([playButton, settingsButton]);
 
     const shopSpanW =
       layout.cols === 1
@@ -780,7 +814,32 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
+  private openSettingsModal(): void {
+    if (!this.saveSystem) {
+      return;
+    }
+    this.audioSystem?.unlock();
+    this.settingsModal?.destroy();
+    this.settingsModal = new SettingsModal(this, {
+      saveSystem: this.saveSystem,
+      audioSystem: this.audioSystem,
+      depth: 120,
+      onClose: () => {
+        this.settingsModal = undefined;
+        this.animateOnNextRebuild = false;
+        this.rebuildLayout();
+      },
+      onProgressReset: () => {
+        this.animateOnNextRebuild = false;
+        this.rebuildLayout();
+      },
+    });
+  }
+
   private tryStartRun(): void {
+    if (this.settingsModal) {
+      return;
+    }
     if (performance.now() - this.openedAtMs < 220) {
       return;
     }
@@ -789,9 +848,11 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private onShutdown(): void {
+    this.settingsModal?.destroy();
+    this.settingsModal = undefined;
     this.scale.off(Phaser.Scale.Events.RESIZE, this.rebuildLayout, this);
 
-    for (const key of [this.playKeyEnter, this.playKeySpace]) {
+    for (const key of [this.playKeyEnter, this.playKeySpace, this.settingsKeyEsc]) {
       if (key) {
         key.removeAllListeners();
         this.input.keyboard?.removeKey(key, true, true);
@@ -799,6 +860,7 @@ export class MenuScene extends Phaser.Scene {
     }
     this.playKeyEnter = undefined;
     this.playKeySpace = undefined;
+    this.settingsKeyEsc = undefined;
 
     this.gridGraphics?.destroy();
     this.gridGraphics = undefined;

@@ -73,6 +73,8 @@ export class BootScene extends Phaser.Scene {
     const firstEra = erasData.eras[0];
     const audioSystem = new AudioSystem();
     const saveSystem = new SaveSystem();
+    const storedSettings = saveSystem.getSettings();
+    audioSystem.setVolumes(storedSettings.musicVolume, storedSettings.sfxVolume);
     const metaBonuses = saveSystem.computeRunBonuses(metaUpgradesData.upgrades);
     this.game.events.once(Phaser.Core.Events.DESTROY, () => audioSystem.destroy());
 

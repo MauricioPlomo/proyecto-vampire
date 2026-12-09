@@ -13,7 +13,14 @@ import { GameState, ULTIMATE_CHARGE_PER_GEM } from '../core/GameState';
 import { frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
 import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
-import type { ActiveBossSnapshot, EraConfig, GameConfig, GameOverSummary, Vec2 } from '../core/types';
+import type {
+  ActiveBossSnapshot,
+  EraConfig,
+  GameConfig,
+  GameOverSummary,
+  UserSettings,
+  Vec2,
+} from '../core/types';
 import { BreakableProp } from '../entities/BreakableProp';
 import { Chest } from '../entities/Chest';
 import { Coin } from '../entities/Coin';
@@ -94,6 +101,7 @@ export class GameScene extends Phaser.Scene {
   private bossSnapshot: ActiveBossSnapshot = { name: '', hp: 0, maxHp: 1 };
 
   private ultimateSlowmoMs = 0;
+  private screenShakeEnabled = true;
   private evolutionActive = false;
   private evolutionElapsedMs = 0;
   private evolutionClimaxDone = false;
@@ -157,6 +165,7 @@ export class GameScene extends Phaser.Scene {
     this.deathFadeStarted = false;
     this.deathShards = [];
     this.ultimateSlowmoMs = 0;
+    this.screenShakeEnabled = true;
     this.evolutionActive = false;
     this.evolutionElapsedMs = 0;
     this.evolutionClimaxDone = false;
@@ -224,6 +233,7 @@ export class GameScene extends Phaser.Scene {
       gameConfig.pools.floatingTexts,
     );
     this.fxSystem = new FxSystem(this, 200);
+    this.applyUserSettings();
 
     this.enemyPool = new ObjectPool<Enemy>({
       initialCapacity: gameConfig.pools.enemies,
@@ -379,7 +389,7 @@ export class GameScene extends Phaser.Scene {
         this.pickupSystem?.handlePropBrokenDrop(prop.x, prop.y);
       },
       onPlayerDamaged: (damage) => {
-        this.cameras.main.shake(120, 0.0045);
+        this.shakeCamera(120, 0.0045);
         this.game.events.emit(GAME_EVENTS.PLAYER_DAMAGED, damage);
       },
       floatingTextSystem: this.floatingTextSystem,
@@ -438,9 +448,13 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.DEBUG_LEVEL_UP, this.onDebugLevelUp, this);
     this.game.events.on(GAME_EVENTS.DEBUG_ADD_COINS, this.onDebugAddCoins, this);
     this.game.events.on(GAME_EVENTS.DEBUG_RESET_SHOP, this.onDebugResetShop, this);
+    this.game.events.on(GAME_EVENTS.DEBUG_HEAL_PLAYER, this.onDebugHealPlayer, this);
+    this.game.events.on(GAME_EVENTS.DEBUG_NEXT_ERA, this.onDebugNextEra, this);
+    this.game.events.on(GAME_EVENTS.DEBUG_CLEAR_ENEMIES, this.onDebugClearEnemies, this);
     this.game.events.on(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.on(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
+    this.game.events.on(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.game.events.on(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.on(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.on(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
@@ -580,7 +594,7 @@ export class GameScene extends Phaser.Scene {
     this.player.setTransforming(false);
     this.player.enterDeathImpact();
     this.audioSystem?.playPlayerDeath();
-    this.cameras.main.shake(140, 0.0085);
+    this.shakeCamera(140, 0.0085);
     this.game.events.emit(GAME_EVENTS.PLAYER_DYING);
   }
 
@@ -893,7 +907,7 @@ export class GameScene extends Phaser.Scene {
     }
     const cinematic = era ? this.startEraEvolution(era) : false;
     if (!cinematic) {
-      this.cameras.main.shake(300, 0.0065);
+      this.shakeCamera(300, 0.0065);
       this.audioSystem?.playEraChange();
     }
     this.checkWeaponFusions();
@@ -907,7 +921,50 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.ultimateSlowmoMs = GameScene.ULTIMATE_SLOWMO_MS;
+    this.shakeCamera(420, 0.012);
     this.game.events.emit(GAME_EVENTS.ULTIMATE_FIRED);
+  }
+
+  /** Applies persisted preferences to the live systems. */
+  private applyUserSettings(): void {
+    const settings = this.saveSystem?.getSettings();
+    if (!settings) {
+      return;
+    }
+    this.screenShakeEnabled = settings.screenShake;
+    this.audioSystem?.setVolumes(settings.musicVolume, settings.sfxVolume);
+    this.floatingTextSystem?.setDamageNumbersVisible(settings.showDamageNumbers);
+  }
+
+  private onSettingsChanged(settings: UserSettings): void {
+    this.screenShakeEnabled = settings.screenShake;
+    this.audioSystem?.setVolumes(settings.musicVolume, settings.sfxVolume);
+    this.floatingTextSystem?.setDamageNumbersVisible(settings.showDamageNumbers);
+  }
+
+  private shakeCamera(durationMs: number, intensity: number): void {
+    if (!this.screenShakeEnabled) {
+      return;
+    }
+    this.cameras.main.shake(durationMs, intensity);
+  }
+
+  private onDebugHealPlayer(): void {
+    if (!this.gameState || !this.player) {
+      return;
+    }
+    this.gameState.heal(this.gameState.maxHp);
+    this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
+  }
+
+  private onDebugNextEra(): void {
+    this.eraSystem?.forceNextEra();
+  }
+
+  private onDebugClearEnemies(): void {
+    this.waveSystem?.clearEnemies();
+    this.registry.set(REGISTRY_KEYS.ACTIVE_ENEMIES, this.enemyPool?.activeCount ?? 0);
+    this.registry.set(REGISTRY_KEYS.ACTIVE_BOSS, null);
   }
 
   /**
@@ -940,7 +997,7 @@ export class GameScene extends Phaser.Scene {
     // EraSystem swaps the texture before emitting; hold the old body until the flash.
     this.player.applyEraSprite(previousPath);
     this.audioSystem?.playEvolutionCharge(GameScene.EVOLUTION_DURATION_MS / 1000);
-    this.cameras.main.shake(180, 0.002);
+    this.shakeCamera(180, 0.002);
     return true;
   }
 
@@ -966,7 +1023,7 @@ export class GameScene extends Phaser.Scene {
     this.evolutionShakeAccumulatorMs += dtMs;
     if (this.evolutionShakeAccumulatorMs >= 180 && progress < 0.85) {
       this.evolutionShakeAccumulatorMs = 0;
-      camera.shake(170, 0.0015 + 0.008 * progress);
+      this.shakeCamera(170, 0.0015 + 0.008 * progress);
     }
 
     this.evolutionFxAccumulatorMs += dtMs;
@@ -1006,7 +1063,7 @@ export class GameScene extends Phaser.Scene {
     this.combatSystem?.repelEnemiesAround(x, y, 280, 520);
     this.audioSystem?.playEvolutionClimax();
     this.cameras.main.flash(220, 255, 238, 190);
-    this.cameras.main.shake(260, 0.009);
+    this.shakeCamera(260, 0.009);
   }
 
   private endEraEvolution(): void {
@@ -1040,7 +1097,7 @@ export class GameScene extends Phaser.Scene {
       this.gameState.unlockWeapon(fusion.weaponId);
       this.fusedWeaponNames.push(fusion.name);
       this.audioSystem?.playFusion();
-      this.cameras.main.shake(260, 0.006);
+      this.shakeCamera(260, 0.006);
       if (this.player) {
         this.fxSystem?.ring(this.player.x, this.player.y, 240, 0xdba646, 620, 4);
         this.fxSystem?.burst(this.player.x, this.player.y, 28, 0xefc368, {
@@ -1060,7 +1117,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onBossSpawnedFeedback(): void {
-    this.cameras.main.shake(380, 0.008);
+    this.shakeCamera(380, 0.008);
     this.audioSystem?.playBossSpawn();
   }
 
@@ -1068,7 +1125,7 @@ export class GameScene extends Phaser.Scene {
     if (this.player && this.gameState) {
       this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
     }
-    this.cameras.main.shake(180, 0.004);
+    this.shakeCamera(180, 0.004);
     this.checkWeaponFusions();
   }
 
@@ -1095,9 +1152,13 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.DEBUG_LEVEL_UP, this.onDebugLevelUp, this);
     this.game.events.off(GAME_EVENTS.DEBUG_ADD_COINS, this.onDebugAddCoins, this);
     this.game.events.off(GAME_EVENTS.DEBUG_RESET_SHOP, this.onDebugResetShop, this);
+    this.game.events.off(GAME_EVENTS.DEBUG_HEAL_PLAYER, this.onDebugHealPlayer, this);
+    this.game.events.off(GAME_EVENTS.DEBUG_NEXT_ERA, this.onDebugNextEra, this);
+    this.game.events.off(GAME_EVENTS.DEBUG_CLEAR_ENEMIES, this.onDebugClearEnemies, this);
     this.game.events.off(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.off(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
+    this.game.events.off(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
     this.game.events.off(GAME_EVENTS.ULTIMATE_REQUESTED, this.onUltimateRequested, this);
     this.game.events.off(GAME_EVENTS.BOSS_SPAWNED, this.onBossSpawnedFeedback, this);
     this.game.events.off(GAME_EVENTS.UPGRADE_SELECTED, this.onUpgradeSelectedFeedback, this);
