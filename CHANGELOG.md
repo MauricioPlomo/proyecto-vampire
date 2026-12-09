@@ -2,6 +2,21 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 00:45 — Pulido de Orbitales, controles de cartas, audio y HUD
+### Añadido
+- `core/orbitMotion`: matemática pura del arma orbital (escala de giro por cadencia, crecimiento 2→5 piedras y reparto del anillo interior inverso desde 4 piedras).
+- `playArcanaOpen()` (acorde místico grave y cristalino al abrir el modal morado) y `playCardSelect()` (confirmación nítida al elegir carta en cualquier modal) en `AudioSystem`.
+- Carta repetible `orbit_shard_rare` (`extraOrbitStone`) para sumar Piedras Orbitales hasta el tope de 5.
+- 3 tests de `orbitMotion`: giro × cadencia y ×1.65 en frenesí, crecimiento de piedras y anillo interior contrarrotatorio; `npm test` pasa a 56/56.
+
+### Modificado
+- Piedras Orbitales: giro ligado al multiplicador de cadencia, impulso ×1.65 con estela dorada en Frenesí, daño base 9→16 y enfriamiento por enemigo 420→320 ms; el anillo interior cubre cuerpo a cuerpo y las estelas se emiten cada 45 ms para no saturar el pool de FX.
+- Botón de Cataclismo reubicado al centro inferior con margen holgado, icono, porcentaje y `[E]` legibles, y su aviso tutorial anclado justo encima.
+- `UIScene` permite A/D y ←/→ además de W/S en Subida de Nivel, Cofres y Pacto Cronológico.
+
+### Corregido
+- El aura tintada del arquetipo quedaba fija en (0, 0): ahora sigue al héroe en cada frame, su destello de aparición se desvanece en 420 ms y se oculta al morir, sin dejar marcas estáticas en el mapa.
+
 ## 2026-12-10 03:20 — Mini-jefes, Pactos Cronológicos y arquetipos jugables
 ### Añadido
 - 3 mini-jefes de mitad de era (`mini_stone`, `mini_medieval`, `mini_future`): élite ×1.35, 3.5× HP, corona/aura violeta, ataque telegrafiado y Cofre Arcano garantizado al morir. `EraSystem` los invoca una vez al 50% del reloj y emite `MINI_BOSS_SPAWNED`.

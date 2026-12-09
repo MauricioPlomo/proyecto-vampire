@@ -71,6 +71,7 @@ const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>
   coins: 'coins',
   pierce: 'pierce',
   extraProjectile: 'projectiles',
+  extraOrbitStone: 'projectiles',
 };
 
 interface ModalKeys {
@@ -865,12 +866,10 @@ export class UIScene extends Phaser.Scene {
     this.ultimateTutorial = undefined;
     this.ultimateButton?.destroy();
 
-    const { width, height, dpr } = getLogicalViewport(this.scale);
-    const margin = gameConfig.ui.hudMargin;
+    const { dpr } = getLogicalViewport(this.scale);
     const size = this.ultimateButtonSize;
-    const container = this.add
-      .container(width - margin - size / 2, height - margin - size / 2)
-      .setDepth(215);
+    const center = this.getUltimateButtonCenter(size);
+    const container = this.add.container(center.x, center.y).setDepth(215);
 
     const glow = this.add.circle(0, 0, size * 0.62, UI_THEME.gold, 0.1);
     const halo = this.add
@@ -933,6 +932,16 @@ export class UIScene extends Phaser.Scene {
     this.ultimatePercentText = percent;
     this.ultimateWasReady = false;
     this.lastUltimatePercent = -1;
+  }
+
+  /**
+   * Bottom-centre anchor for the Cataclismo button with comfortable clearance
+   * from the screen edge, leaving its icon, percent and [E] label uncut.
+   */
+  private getUltimateButtonCenter(size: number): { x: number; y: number } {
+    const { width, height } = getLogicalViewport(this.scale);
+    const margin = gameConfig.ui.hudMargin;
+    return { x: width / 2, y: height - margin - size / 2 - 4 };
   }
 
   private updateUltimateHud(): void {
@@ -1016,17 +1025,14 @@ export class UIScene extends Phaser.Scene {
     if (this.ultimateTutorial) {
       return;
     }
-    const { width, height, dpr } = getLogicalViewport(this.scale);
+    const { width, dpr } = getLogicalViewport(this.scale);
     const margin = gameConfig.ui.hudMargin;
     const size = this.ultimateButtonSize;
     const boxWidth = Math.min(252, width - margin * 2);
     const boxHeight = 54;
-    const buttonX = width - margin - size / 2;
-    const x = Math.max(
-      margin + boxWidth / 2,
-      Math.min(width - margin - boxWidth / 2, buttonX),
-    );
-    const y = height - margin - size - boxHeight / 2 - 12;
+    const buttonCenter = this.getUltimateButtonCenter(size);
+    const x = width / 2;
+    const y = buttonCenter.y - size / 2 - boxHeight / 2 - 12;
 
     const container = this.add.container(x, y).setDepth(216).setAlpha(0);
     const bg = this.add
@@ -1756,13 +1762,13 @@ export class UIScene extends Phaser.Scene {
 
     this.modalKeys.w.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
     this.modalKeys.up.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
-    this.modalKeys.a.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(-1));
-    this.modalKeys.left.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(-1));
+    this.modalKeys.a.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveCardFocus(-1));
+    this.modalKeys.left.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveCardFocus(-1));
 
     this.modalKeys.s.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(1));
     this.modalKeys.down.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(1));
-    this.modalKeys.d.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(1));
-    this.modalKeys.right.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveLevelUpFocus(1));
+    this.modalKeys.d.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveCardFocus(1));
+    this.modalKeys.right.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveCardFocus(1));
 
     this.modalKeys.enter.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
     this.modalKeys.space.on(Phaser.Input.Keyboard.Events.DOWN, this.confirmModalSelection, this);
@@ -1796,6 +1802,18 @@ export class UIScene extends Phaser.Scene {
     const count = this.pauseOptions.length;
     this.focusedPauseIndex = (this.focusedPauseIndex + delta + count) % count;
     this.refreshPauseFocusVisuals(true);
+  }
+
+  /**
+   * Horizontal card navigation: A/D and ←/→ work on every card modal
+   * (Subida de Nivel, Cofres and Pacto Cronológico), not just vertically.
+   */
+  private moveCardFocus(delta: number): void {
+    if (this.activeModal === 'arcana') {
+      this.moveArcanaFocus(delta);
+      return;
+    }
+    this.moveLevelUpFocus(delta);
   }
 
   private moveLevelUpFocus(delta: number): void {
@@ -2469,6 +2487,7 @@ export class UIScene extends Phaser.Scene {
     this.arcanaFocusedIndex = 0;
     this.activeModal = 'arcana';
     this.modalOpenedAtMs = performance.now();
+    this.getAudioSystem()?.playArcanaOpen();
     this.pauseContainer?.setVisible(false);
     this.destroyLevelUpModalContents();
     this.levelUpContainer?.setVisible(false);
@@ -2732,7 +2751,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
 
-    this.getAudioSystem()?.playLegendaryAppear();
+    this.getAudioSystem()?.playCardSelect();
     this.updateProgressionHud();
     this.currentUpgradeChoices = [];
     this.arcanaChoices = [];
@@ -2921,6 +2940,7 @@ export class UIScene extends Phaser.Scene {
       return;
     }
 
+    this.getAudioSystem()?.playCardSelect();
     const coinsGranted = state.applyUpgrade(chosen);
     if (coinsGranted > 0) {
       const saveSystem = this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
@@ -3000,10 +3020,8 @@ export class UIScene extends Phaser.Scene {
       width - margin - this.pauseButtonWidth - 8 - this.topControlHeight / 2,
       controlCenterY,
     );
-    this.ultimateButton?.setPosition(
-      width - margin - this.ultimateButtonSize / 2,
-      height - margin - this.ultimateButtonSize / 2,
-    );
+    const ultimateCenter = this.getUltimateButtonCenter(this.ultimateButtonSize);
+    this.ultimateButton?.setPosition(ultimateCenter.x, ultimateCenter.y);
     if (this.ultimateTutorial) {
       this.hideUltimateTutorial(false);
       if (this.getGameState()?.isUltimateReady()) {

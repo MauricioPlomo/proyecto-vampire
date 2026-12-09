@@ -58,6 +58,11 @@ export class Player {
   private transforming = false;
   private characterTint: number | null = null;
   private characterAura?: Phaser.GameObjects.Arc;
+  private characterAuraColor = 0xffffff;
+  private auraFlashRemainingMs = 0;
+  private static readonly AURA_FLASH_MS = 420;
+  private static readonly AURA_BASE_FILL_ALPHA = 0.12;
+  private static readonly AURA_BASE_STROKE_ALPHA = 0.35;
 
   constructor(
     scene: Phaser.Scene,
@@ -239,6 +244,7 @@ export class Player {
       .setFlipX(this.facing < 0)
       .setRotation(lean);
     this.shadow.setPosition(this.x, this.y + this.spriteSize * 0.42);
+    this.updateCharacterAura(dtMs);
     this.hpBarBg.setPosition(this.x, this.y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(this.x - this.hpBarWidth / 2, this.y + this.hpBarOffsetY);
 
@@ -308,6 +314,7 @@ export class Player {
     this.invulnerabilityRemainingMs = 0;
     this.hitFlashRemainingMs = 0;
     this.sprite.setAlpha(1).setTintFill(this.hitFlashTint);
+    this.characterAura?.setVisible(false);
     this.frenzyAura.setVisible(false);
     this.frenzyBarBg.setVisible(false);
     this.frenzyBarFill.setVisible(false);
@@ -320,6 +327,7 @@ export class Player {
     this.outline.setVisible(false);
     this.rim.setVisible(false);
     this.shadow.setVisible(false);
+    this.characterAura?.setVisible(false);
     this.hpBarBg.setVisible(false);
     this.hpBarFill.setVisible(false);
     this.frenzyAura.setVisible(false);
@@ -473,21 +481,52 @@ export class Player {
   /** Tints the hero, rim and aura with the selected archetype's colors. */
   public applyCharacterStyle(tint: number, auraColor = tint): void {
     this.characterTint = tint;
+    this.characterAuraColor = auraColor;
     this.rim.setTintFill(tint).setAlpha(0.55);
     if (!this.characterAura) {
       this.characterAura = this.sprite.scene.add
         .circle(this.x, this.y, this.spriteSize * 0.58, auraColor, 0.12)
         .setStrokeStyle(1.5, auraColor, 0.35)
         .setBlendMode(Phaser.BlendModes.ADD)
+        .setPosition(this.x, this.y)
         .setDepth(9.2);
     }
     this.characterAura
       .setRadius(this.spriteSize * 0.58)
-      .setFillStyle(auraColor, 0.12)
-      .setStrokeStyle(1.5, auraColor, 0.35);
+      .setFillStyle(auraColor, Player.AURA_BASE_FILL_ALPHA)
+      .setStrokeStyle(1.5, auraColor, Player.AURA_BASE_STROKE_ALPHA);
+    // A short, self-cleaning appearance flash: it fades out in under 0.5 s and
+    // never leaves a tinted mark behind, because the aura follows the hero.
+    this.auraFlashRemainingMs = Player.AURA_FLASH_MS;
+    this.updateCharacterAura(0);
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
       this.sprite.clearTint();
       this.sprite.setTint(tint);
+    }
+  }
+
+  /** Keeps the archetype aura glued to the hero and fades the spawn flash. */
+  private updateCharacterAura(dtMs: number): void {
+    const aura = this.characterAura;
+    if (!aura) {
+      return;
+    }
+    aura.setPosition(this.x, this.y + this.bobOffsetY);
+
+    if (this.auraFlashRemainingMs > 0) {
+      this.auraFlashRemainingMs = Math.max(0, this.auraFlashRemainingMs - dtMs);
+      const flash = this.auraFlashRemainingMs / Player.AURA_FLASH_MS;
+      aura
+        .setFillStyle(
+          this.characterAuraColor,
+          Player.AURA_BASE_FILL_ALPHA + flash * 0.3,
+        )
+        .setStrokeStyle(
+          1.5 + flash * 2,
+          this.characterAuraColor,
+          Player.AURA_BASE_STROKE_ALPHA + flash * 0.55,
+        )
+        .setScale(1 + flash * 1.15);
     }
   }
 

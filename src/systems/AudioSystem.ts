@@ -38,6 +38,7 @@ export class AudioSystem {
   private lastCoinTime = -1;
   private lastPropBreakTime = -1;
   private lastKillTime = -1;
+  private lastCardSelectTime = -1;
   private gemStreak = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -460,6 +461,43 @@ export class AudioSystem {
       this.triggerTone(ctx, 'triangle', shimmer[i], shimmer[i] * 1.015, 0.42, 0.16, t);
       this.triggerTone(ctx, 'sine', shimmer[i] * 2, shimmer[i] * 2, 0.34, 0.07, t + 0.02);
     }
+  }
+
+  /**
+   * Violet Pacto Cronológico reveal: a low, mystical swell under a crystalline
+   * chord, so the purple modal has its own unmistakable entrance.
+   */
+  public playArcanaOpen(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    this.triggerTone(ctx, 'sine', 87.31, 65.41, 1.15, 0.26, now);
+    this.triggerTone(ctx, 'triangle', 130.81, 110.0, 0.98, 0.16, now + 0.02);
+    this.triggerNoiseBurst(ctx, 5200, 1400, 0.55, 0.42, 0.05, now);
+
+    const crystal = [261.63, 329.63, 392.0, 523.25, 783.99];
+    for (let i = 0; i < crystal.length; i += 1) {
+      const t = now + 0.06 + i * 0.062;
+      this.triggerTone(ctx, 'sine', crystal[i], crystal[i] * 1.004, 0.9, 0.11, t);
+      this.triggerTone(ctx, 'triangle', crystal[i] * 2, crystal[i] * 2, 0.6, 0.045, t + 0.02);
+    }
+  }
+
+  /** Crisp, dry confirmation played when any card is chosen in a modal. */
+  public playCardSelect(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastCardSelectTime < 0.04) {
+      return;
+    }
+    this.lastCardSelectTime = now;
+
+    this.triggerNoiseBurst(ctx, 4800, 2400, 0.9, 0.045, 0.08, now);
+    this.triggerTone(ctx, 'triangle', 1318.51, 1975.53, 0.07, 0.15, now);
+    this.triggerTone(ctx, 'sine', 1975.53, 2637.02, 0.06, 0.09, now + 0.05);
   }
 
   /**

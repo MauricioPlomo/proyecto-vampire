@@ -55,7 +55,7 @@
     "size": 16,
     "radius": 8,
     "color": "#d6c7b2",
-    "damage": 9,
+    "damage": 16,
     "cooldownMs": 0,
     "projectileSpeed": 0,
     "range": 118,
@@ -64,7 +64,7 @@
     "orbitRadius": 88,
     "orbitCount": 2,
     "orbitSpeed": 2.5,
-    "orbitHitCooldownMs": 420
+    "orbitHitCooldownMs": 320
   },
   "aura_medieval": {
     "id": "aura_medieval",
@@ -149,6 +149,6 @@
     "orbitRadius": 92,
     "orbitCount": 3,
     "orbitSpeed": 3.1,
-    "orbitHitCooldownMs": 380
+    "orbitHitCooldownMs": 300
   }
 }

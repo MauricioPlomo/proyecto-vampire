@@ -15,6 +15,12 @@ import {
   recordOrbitHit,
   shouldApplyOrbitHit,
 } from '../core/orbitHits';
+import {
+  computeOrbitAngle,
+  computeOrbitLayout,
+  computeOrbitSlotAngle,
+  computeOrbitStoneCount,
+} from '../core/orbitMotion';
 import { computeUltimateDamage, computeUltimateKnockback } from '../core/ultimate';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
@@ -132,6 +138,7 @@ export class CombatSystem {
   private readonly bossHazards: BossHazard[] = [];
   private elapsedMs = 0;
   private trailAccumulatorMs = 0;
+  private orbitTrailAccumulatorMs = 0;
 
   constructor(deps: CombatSystemDeps) {
     this.scene = deps.scene;
@@ -241,6 +248,7 @@ export class CombatSystem {
     this.bossStates.clear();
     this.bossHazards.length = 0;
     this.elapsedMs = 0;
+    this.orbitTrailAccumulatorMs = 0;
     for (const sprites of this.orbitSprites.values()) {
       for (let i = 0; i < sprites.length; i += 1) {
         sprites[i].setVisible(false).setActive(false);
@@ -1103,10 +1111,17 @@ export class CombatSystem {
     this.fxSystem?.lightning(points, color, 190);
   }
 
-  /** Positions orbital shards and applies their contact damage with per-enemy cooldown. */
-  private updateOrbitWeapons(_dtMs: number, player: Player): void {
+  /**
+   * Positions orbital shards and applies their contact damage with per-enemy
+   * cooldown. Spin follows the cadence multiplier (with a 1.65× Frenzy kick),
+   * upgrades grow the ring from 2 to 5 stones, and from four stones on an inner
+   * counter-rotating ring covers melee distance.
+   */
+  private updateOrbitWeapons(dtMs: number, player: Player): void {
     const unlocked = this.gameState.unlockedWeapons;
     const damageScale = this.gameState.getDamageMultiplier();
+    const fireRateMultiplier = Math.max(0.1, this.gameState.getEffectiveFireRateMultiplier());
+    const frenzyActive = this.gameState.frenzyRemainingMs > 0;
 
     for (const [weaponId, sprites] of this.orbitSprites) {
       const config = this.weaponsRegistry[weaponId];
@@ -1117,6 +1132,13 @@ export class CombatSystem {
       }
     }
 
+    // Trail embers are throttled so five shards never flood the FX pool.
+    this.orbitTrailAccumulatorMs += dtMs;
+    const emitTrail = this.orbitTrailAccumulatorMs >= 45;
+    if (emitTrail) {
+      this.orbitTrailAccumulatorMs = 0;
+    }
+
     for (let w = 0; w < unlocked.length; w += 1) {
       const weaponId = unlocked[w];
       const config = this.weaponsRegistry[weaponId];
@@ -1124,21 +1146,38 @@ export class CombatSystem {
         continue;
       }
 
-      const count = Math.max(1, config.orbitCount ?? 2);
+      const baseCount = Math.max(1, config.orbitCount ?? 2);
+      const count = computeOrbitStoneCount(
+        baseCount,
+        this.gameState.extraProjectiles,
+        this.gameState.extraOrbitStones,
+      );
       const sprites = this.ensureOrbitSprites(weaponId, config, count);
       const radius = config.orbitRadius ?? 88;
-      const angleBase = (this.elapsedMs / 1000) * (config.orbitSpeed ?? 2.5);
-      const hitCooldownMs = config.orbitHitCooldownMs ?? 420;
+      const spinAngle = computeOrbitAngle(
+        this.elapsedMs,
+        config.orbitSpeed ?? 2.5,
+        fireRateMultiplier,
+        frenzyActive,
+      );
+      const layout = computeOrbitLayout(count, radius);
+      const hitCooldownMs = Math.max(120, config.orbitHitCooldownMs ?? 420);
       const color = parseHexColor(config.color);
+      const trailColor = frenzyActive ? 0xffd166 : color;
 
-      for (let i = 0; i < sprites.length; i += 1) {
-        const angle = angleBase + (TAU * i) / Math.max(1, sprites.length);
-        const orbX = player.x + Math.cos(angle) * radius;
-        const orbY = player.y + Math.sin(angle) * radius;
+      for (let i = 0; i < count; i += 1) {
+        const slot = layout[i];
         const sprite = sprites[i];
+        if (!slot || !sprite) {
+          continue;
+        }
+        const angle = computeOrbitSlotAngle(spinAngle, slot);
+        const orbX = player.x + Math.cos(angle) * slot.radius;
+        const orbY = player.y + Math.sin(angle) * slot.radius;
         sprite
           .setPosition(orbX, orbY)
           .setRotation(angle * 2)
+          .setTintFill(frenzyActive ? 0xffe9a8 : color)
           .setVisible(true)
           .setActive(true);
 
@@ -1190,7 +1229,9 @@ export class CombatSystem {
           }
         }
 
-        this.fxSystem?.trail(orbX, orbY, color, 5);
+        if (emitTrail) {
+          this.fxSystem?.trail(orbX, orbY, trailColor, frenzyActive ? 7 : 5);
+        }
       }
     }
 

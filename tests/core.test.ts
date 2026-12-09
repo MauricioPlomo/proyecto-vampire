@@ -25,6 +25,15 @@ import {
 } from '../src/core/endless';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import { collectOrbitPropHits, pruneOrbitHits } from '../src/core/orbitHits';
+import {
+  ORBIT_FRENZY_SPIN_MULTIPLIER,
+  ORBIT_MAX_STONES,
+  computeOrbitAngle,
+  computeOrbitLayout,
+  computeOrbitSlotAngle,
+  computeOrbitSpinMultiplier,
+  computeOrbitStoneCount,
+} from '../src/core/orbitMotion';
 import { ULTIMATE_BOSS_MAX_HP_RATIO, computeUltimateDamage } from '../src/core/ultimate';
 import {
   getActiveEnemyCap,
@@ -326,6 +335,59 @@ describe('orbital shard collisions', () => {
     }
     pruneOrbitHits(hitUntil, 1000);
     expect(hitUntil.size).toBeLessThan(700);
+  });
+});
+
+describe('orbital stone motion', () => {
+  it('spins faster with the cadence multiplier and gets a 1.65x Frenzy kick', () => {
+    const base = computeOrbitAngle(1000, 2.5, 1, false);
+    expect(base).toBeCloseTo(2.5, 5);
+
+    const faster = computeOrbitAngle(1000, 2.5, 1.8, false);
+    expect(faster).toBeCloseTo(base * 1.8, 5);
+
+    const frenzied = computeOrbitAngle(1000, 2.5, 1.8, true);
+    expect(frenzied).toBeCloseTo(faster * ORBIT_FRENZY_SPIN_MULTIPLIER, 5);
+    expect(computeOrbitSpinMultiplier(1, false)).toBe(1);
+    expect(computeOrbitSpinMultiplier(1, true)).toBeCloseTo(1.65, 5);
+
+    // A broken/absent multiplier never freezes or reverses the ring.
+    expect(computeOrbitSpinMultiplier(0, false)).toBeCloseTo(0.1, 5);
+    expect(computeOrbitSpinMultiplier(Number.NaN, false)).toBe(1);
+  });
+
+  it('grows from 2 to 5 stones with projectile and shard upgrades', () => {
+    expect(computeOrbitStoneCount(2, 0, 0)).toBe(2);
+    expect(computeOrbitStoneCount(2, 1, 0)).toBe(3);
+    expect(computeOrbitStoneCount(2, 2, 0)).toBe(4);
+    expect(computeOrbitStoneCount(2, 2, 1)).toBe(5);
+    expect(computeOrbitStoneCount(2, 6, 6)).toBe(ORBIT_MAX_STONES);
+    expect(computeOrbitStoneCount(1, 0, 0)).toBe(2);
+  });
+
+  it('adds an inner counter-rotating ring from four stones on', () => {
+    const three = computeOrbitLayout(3, 88);
+    expect(three).toHaveLength(3);
+    expect(three.every((slot) => slot.ring === 'outer' && slot.direction === 1)).toBe(true);
+    expect(three.every((slot) => slot.radius === 88)).toBe(true);
+    // Three stones stay evenly spread around the orbit.
+    expect(three[1].angleOffset - three[0].angleOffset).toBeCloseTo(
+      (Math.PI * 2) / 3,
+      5,
+    );
+
+    const five = computeOrbitLayout(5, 88);
+    expect(five).toHaveLength(5);
+    const inner = five.filter((slot) => slot.ring === 'inner');
+    expect(inner).toHaveLength(2);
+    expect(inner.every((slot) => slot.direction === -1)).toBe(true);
+    expect(inner[0].radius).toBeLessThan(88);
+
+    const spin = computeOrbitAngle(1000, 2.5, 1, false);
+    const outerAngle = computeOrbitSlotAngle(spin, five[0]);
+    const innerAngle = computeOrbitSlotAngle(spin, inner[0]);
+    expect(outerAngle).toBeGreaterThan(0);
+    expect(innerAngle).toBe(-spin);
   });
 });
 

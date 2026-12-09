@@ -70,6 +70,8 @@ export class GameState {
   public frenzyDurationMs = 8000;
   public frenzyFireRateBonus = 0;
   public extraProjectiles: number;
+  /** Extra Piedras Orbitales granted by dedicated shard upgrades. */
+  public extraOrbitStones: number;
   public bonusPierce: number;
   public statMultipliers: StatMultipliers;
   public unlockedWeapons: string[];
@@ -128,6 +130,7 @@ export class GameState {
     this.coinsEarned = 0;
     this.coinGainMultiplier = 1;
     this.extraProjectiles = 0;
+    this.extraOrbitStones = 0;
     this.bonusPierce = 0;
     this.statMultipliers = {
       damage: 1,
@@ -564,6 +567,9 @@ export class GameState {
       case 'extraProjectile':
         this.extraProjectiles += Math.max(1, Math.round(upgrade.value));
         return 0;
+      case 'extraOrbitStone':
+        this.extraOrbitStones += Math.max(1, Math.round(upgrade.value));
+        return 0;
       case 'pierce':
         this.bonusPierce += Math.max(1, Math.round(upgrade.value));
         return 0;
@@ -598,6 +604,7 @@ export class GameState {
     this.frenzyDurationMs = 8000;
     this.frenzyFireRateBonus = 0;
     this.extraProjectiles = 0;
+    this.extraOrbitStones = 0;
     this.bonusPierce = 0;
     this.ultimateCharge = 0;
     this.endlessActive = false;

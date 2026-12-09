@@ -32,6 +32,7 @@ export type UpgradeStatType =
   | 'magnetRadius'
   | 'maxHp'
   | 'extraProjectile'
+  | 'extraOrbitStone'
   | 'pierce'
   | 'unlockWeapon'
   | 'heal'

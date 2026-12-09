@@ -114,7 +114,7 @@
     {
       "id": "unlock_orbit_stone",
       "title": "Piedras Orbitales",
-      "description": "Dos esquirlas giran a tu alrededor y golpean sin descanso.",
+      "description": "Dos esquirlas giran a tu alrededor y golpean sin descanso; crecen hasta cinco.",
       "rarity": "rare",
       "stat": "unlockWeapon",
       "value": 1,
@@ -139,6 +139,15 @@
       "value": 1,
       "weaponId": "chain_future",
       "eraId": "future"
+    },
+    {
+      "id": "orbit_shard_rare",
+      "title": "Esquirla Orbital",
+      "description": "Suma una Piedra Orbital al anillo (máx. 5) y refuerza su cobertura.",
+      "rarity": "rare",
+      "stat": "extraOrbitStone",
+      "value": 1,
+      "repeatable": true
     },
     {
       "id": "extra_projectile_legendary",
