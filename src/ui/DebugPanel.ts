@@ -278,6 +278,10 @@ export class DebugPanel {
       this.scene.game.events.emit(GAME_EVENTS.DEBUG_HEAL_PLAYER),
     );
 
+    addAction('Cargar Ulti 100%', '#fef08a', '#78350f', '#a16207', () =>
+      this.scene.game.events.emit(GAME_EVENTS.DEBUG_CHARGE_ULTIMATE),
+    );
+
     y += 4;
     addHeader('PROGRESIÓN');
     addAction('Subir Nivel (+1)', '#ecfdf5', '#065f46', '#047857', () =>

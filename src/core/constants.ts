@@ -51,5 +51,7 @@ export const GAME_EVENTS = {
   ERA_CHANGED: 'era-changed',
   WEAPON_FUSED: 'weapon-fused',
   ULTIMATE_REQUESTED: 'ultimate-requested',
+  FRENZY_ACTIVATED: 'frenzy-activated',
+  DEBUG_CHARGE_ULTIMATE: 'debug-charge-ultimate',
   ULTIMATE_FIRED: 'ultimate-fired',
 } as const;

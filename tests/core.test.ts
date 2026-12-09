@@ -177,6 +177,21 @@ describe('GameState', () => {
     expect(state.consumeUltimate()).toBe(false);
   });
 
+  it('clears the ultimate charge when a new run resets the state', () => {
+    const state = new GameState(100);
+    state.addUltimateCharge(60);
+    state.addUltimateCharge(100);
+    expect(state.isUltimateReady()).toBe(true);
+
+    state.reset();
+    expect(state.ultimateCharge).toBe(0);
+    expect(state.isUltimateReady()).toBe(false);
+
+    // The meter charges again from zero after the reset.
+    state.addUltimateCharge(ULTIMATE_CHARGE_PER_GEM);
+    expect(state.ultimateCharge).toBeCloseTo(ULTIMATE_CHARGE_PER_GEM);
+  });
+
   it('never offers two cards of the same effect in one roll', () => {
     const state = new GameState(100);
     const config = createUpgradesConfig([

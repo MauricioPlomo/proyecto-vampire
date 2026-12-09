@@ -6,6 +6,7 @@ import { clamp, computeJoystickOutput } from '../core/math';
 import type {
   ActiveBossSnapshot,
   EraConfig,
+  RandomEventKind,
   RandomEventStartedPayload,
   UpgradeConfig,
   UserSettings,
@@ -41,6 +42,14 @@ const CHEST_SEQUENCE_DURATION_MS = 900;
 const CHEST_BURST_MS = 580;
 const CHEST_SPARK_COUNT = 24;
 const CHEST_SPARK_TINTS = [0xfef08a, 0xefc368, 0xdba646, 0xffffff] as const;
+
+/** Short tactical readout shown under each event banner title. */
+const EVENT_SUBTITLES: Record<RandomEventKind, string> = {
+  swarm: 'El enjambre te rodea',
+  elite_squad: 'Objetivos de élite en campo',
+  firing_line: 'Fuego nutrido en línea',
+  golden_horde: 'Oro y muerte en masa',
+};
 
 /** Map from card stat to the vector emblem drawn inside the level-up medallion. */
 const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>> = {
@@ -139,8 +148,13 @@ export class UIScene extends Phaser.Scene {
   private eraClockText?: Phaser.GameObjects.Text;
   private eraBannerText?: Phaser.GameObjects.Text;
   private eraBannerTimerMs = 0;
-  private eventBannerText?: Phaser.GameObjects.Text;
+  private eventBanner?: Phaser.GameObjects.Container;
+  private eventBannerTitle?: Phaser.GameObjects.Text;
+  private eventBannerSubtitle?: Phaser.GameObjects.Text;
+  private eventBannerLine?: Phaser.GameObjects.Rectangle;
   private eventBannerTimerMs = 0;
+  private eventBannerExiting = false;
+  private frenzyEdgeFlash?: Phaser.GameObjects.Graphics;
 
   private bossBarBg?: Phaser.GameObjects.Rectangle;
   private bossBarFill?: Phaser.GameObjects.Rectangle;
@@ -276,6 +290,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.on(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.game.events.on(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
+    this.game.events.on(GAME_EVENTS.FRENZY_ACTIVATED, this.flashFrenzyEdges, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.bindKeyboardShortcuts();
@@ -505,19 +520,56 @@ export class UIScene extends Phaser.Scene {
       .setDepth(205)
       .setVisible(false);
 
-    this.eventBannerText = this.add
-      .text(centerX, topOffset + 34, '', {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: '12px',
+    // Tactical event banner: forged plate in the upper third, clear of the hero.
+    const bannerWidth = Math.min(420, width - 48);
+    this.eventBanner = this.add
+      .container(centerX, topOffset + 104)
+      .setDepth(205)
+      .setVisible(false)
+      .setAlpha(0);
+
+    const plate = this.add.graphics();
+    plate.fillStyle(0x0d0b09, 0.92);
+    plate.fillRoundedRect(-bannerWidth / 2, -32, bannerWidth, 64, 9);
+    plate.lineStyle(1.5, UI_THEME.bronze, 0.85);
+    plate.strokeRoundedRect(-bannerWidth / 2, -32, bannerWidth, 64, 9);
+    plate.fillStyle(UI_THEME.gold, 0.8);
+    plate.fillTriangle(-bannerWidth / 2, -32, -bannerWidth / 2 - 16, -12, -bannerWidth / 2, 0);
+    plate.fillTriangle(bannerWidth / 2, -32, bannerWidth / 2 + 16, -12, bannerWidth / 2, 0);
+
+    this.eventBannerTitle = this.add
+      .text(0, -13, '', {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: '18px',
         fontStyle: '600',
         color: UI_THEME.goldBrightHex,
-        backgroundColor: 'rgba(18, 16, 14, 0.88)',
-        padding: { x: 12, y: 5 },
         resolution: dpr,
       })
-      .setOrigin(0.5, 0)
-      .setDepth(204)
-      .setVisible(false);
+      .setOrigin(0.5);
+
+    this.eventBannerSubtitle = this.add
+      .text(0, 12, '', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '10px',
+        fontStyle: '600',
+        color: UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const track = this.add.rectangle(0, 28, bannerWidth - 40, 2, 0x3a2f22, 0.9);
+    this.eventBannerLine = this.add
+      .rectangle(0, 28, bannerWidth - 40, 2, UI_THEME.gold, 1)
+      .setScale(0, 1);
+    const ruby = this.add.rectangle(0, 28, 7, 7, 0xdc2626, 1).setAngle(45);
+    this.eventBanner.add([
+      plate,
+      this.eventBannerTitle,
+      this.eventBannerSubtitle,
+      track,
+      this.eventBannerLine,
+      ruby,
+    ]);
 
     const bossY = topOffset + 38;
     const barW = Math.min(this.bossBarWidth, Math.max(160, width - 200));
@@ -1681,12 +1733,10 @@ export class UIScene extends Phaser.Scene {
       }
     }
 
-    if (this.eventBannerTimerMs > 0 && this.eventBannerText) {
+    if (this.eventBannerTimerMs > 0) {
       this.eventBannerTimerMs = Math.max(0, this.eventBannerTimerMs - deltaMs);
-      const alpha = this.eventBannerTimerMs < 500 ? this.eventBannerTimerMs / 500 : 1;
-      this.eventBannerText.setAlpha(alpha);
       if (this.eventBannerTimerMs <= 0) {
-        this.eventBannerText.setVisible(false);
+        this.hideEventBanner();
       }
     }
   }
@@ -1713,13 +1763,80 @@ export class UIScene extends Phaser.Scene {
   }
 
   private onEventWaveStarted(payload: RandomEventStartedPayload): void {
-    if (!this.eventBannerText) {
+    const banner = this.eventBanner;
+    if (!banner || !this.eventBannerTitle || !this.eventBannerSubtitle) {
       return;
     }
-    this.eventBannerText.setText(`Evento: ${payload.title}`);
-    this.eventBannerText.setColor(payload.bannerColor);
-    this.eventBannerText.setAlpha(1).setVisible(true);
-    this.eventBannerTimerMs = 2800;
+
+    this.eventBannerTitle.setText(payload.title.toUpperCase());
+    this.eventBannerTitle.setColor(UI_THEME.goldBrightHex);
+    this.eventBannerSubtitle.setText(EVENT_SUBTITLES[payload.id] ?? 'Oleada hostil detectada');
+    // Forged gold line with a crimson ruby: the tactical warning reads at a glance.
+    this.eventBannerLine?.setFillStyle(UI_THEME.gold, 1);
+    this.eventBannerTimerMs = 1800;
+    this.eventBannerExiting = false;
+
+    this.tweens.killTweensOf(banner);
+    banner.setVisible(true).setAlpha(0).setScale(0.84, 0.84);
+    this.tweens.add({
+      targets: banner,
+      alpha: 1,
+      scaleX: 1,
+      scaleY: 1,
+      duration: 250,
+      ease: 'Back.easeOut',
+    });
+
+    const line = this.eventBannerLine;
+    if (line) {
+      this.tweens.killTweensOf(line);
+      line.setScale(0, 1);
+      this.tweens.add({
+        targets: line,
+        scaleX: 1,
+        duration: 560,
+        delay: 80,
+        ease: 'Cubic.easeOut',
+      });
+    }
+  }
+
+  private hideEventBanner(): void {
+    if (!this.eventBanner || this.eventBannerExiting) {
+      return;
+    }
+    this.eventBannerExiting = true;
+    const banner = this.eventBanner;
+    this.tweens.add({
+      targets: banner,
+      alpha: 0,
+      scaleX: 0.96,
+      scaleY: 0.96,
+      duration: 220,
+      ease: 'Cubic.easeIn',
+      onComplete: () => banner.setVisible(false),
+    });
+  }
+
+  /** Brief golden screen-edge pulse when the Frenzy pickup is collected. */
+  private flashFrenzyEdges(): void {
+    const { width, height } = getLogicalViewport(this.scale);
+    if (!this.frenzyEdgeFlash) {
+      this.frenzyEdgeFlash = this.add.graphics().setDepth(198);
+    }
+    const gfx = this.frenzyEdgeFlash;
+    gfx.clear();
+    gfx.lineStyle(16, 0xffc04d, 0.55);
+    gfx.strokeRect(8, 8, Math.max(1, width - 16), Math.max(1, height - 16));
+    gfx.setAlpha(1).setVisible(true);
+    this.tweens.killTweensOf(gfx);
+    this.tweens.add({
+      targets: gfx,
+      alpha: 0,
+      duration: 330,
+      ease: 'Cubic.easeOut',
+      onComplete: () => gfx.setVisible(false),
+    });
   }
 
   private onWeaponFused(payload: { name: string; description: string }): void {
@@ -2164,7 +2281,7 @@ export class UIScene extends Phaser.Scene {
 
     this.eraClockText?.setPosition(width / 2, topOffset);
     this.eraBannerText?.setPosition(width / 2, topOffset + 62);
-    this.eventBannerText?.setPosition(width / 2, topOffset + 34);
+    this.eventBanner?.setPosition(width / 2, topOffset + 104);
 
     this.pauseButtonContainer?.setPosition(
       width - margin - this.pauseButtonWidth / 2,
@@ -2287,6 +2404,7 @@ export class UIScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.WEAPON_FUSED, this.onWeaponFused, this);
     this.game.events.off(GAME_EVENTS.ULTIMATE_FIRED, this.onUltimateFired, this);
     this.game.events.off(GAME_EVENTS.SETTINGS_CHANGED, this.onSettingsChanged, this);
+    this.game.events.off(GAME_EVENTS.FRENZY_ACTIVATED, this.flashFrenzyEdges, this);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this);
 
     this.settingsModal?.destroy();

@@ -24,6 +24,12 @@ export class Player {
   private readonly hpBarFill: Phaser.GameObjects.Rectangle;
   private readonly hpBarWidth: number;
   private readonly hpBarOffsetY: number;
+  private readonly frenzyAura: Phaser.GameObjects.Graphics;
+  private readonly frenzyBarBg: Phaser.GameObjects.Rectangle;
+  private readonly frenzyBarFill: Phaser.GameObjects.Rectangle;
+  private readonly frenzyBarOffsetY: number;
+  private frenzyActive = false;
+  private frenzyPulseMs = 0;
   private readonly hpHighColor: number;
   private readonly hpMidColor: number;
   private readonly hpLowColor: number;
@@ -121,6 +127,39 @@ export class Player {
       .setOrigin(0, 0.5)
       .setDepth(12);
     this.lastHpBarColor = this.hpHighColor;
+
+    // Frenzy readout lives in world space, right under the health bar.
+    this.frenzyBarOffsetY = this.hpBarOffsetY + barCfg.height + 6;
+    this.frenzyBarBg = scene.add
+      .rectangle(
+        this.x,
+        this.y + this.frenzyBarOffsetY,
+        barCfg.width + 2,
+        5,
+        0x1a1206,
+        0.92,
+      )
+      .setStrokeStyle(1, 0xdba646, 0.55)
+      .setDepth(11)
+      .setVisible(false);
+    this.frenzyBarFill = scene.add
+      .rectangle(
+        this.x - barCfg.width / 2,
+        this.y + this.frenzyBarOffsetY,
+        barCfg.width,
+        3,
+        0xffc04d,
+        1,
+      )
+      .setOrigin(0, 0.5)
+      .setDepth(12)
+      .setVisible(false);
+    this.frenzyAura = scene.add
+      .graphics()
+      .setDepth(9.2)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
+    this.drawFrenzyAura();
   }
 
   /** Advances player coordinates using custom math integration. */
@@ -201,6 +240,20 @@ export class Player {
     this.hpBarBg.setPosition(this.x, this.y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(this.x - this.hpBarWidth / 2, this.y + this.hpBarOffsetY);
 
+    if (this.frenzyActive) {
+      this.frenzyPulseMs += dtMs;
+      const pulse = Math.sin(this.frenzyPulseMs / 120);
+      this.frenzyAura
+        .setPosition(this.x, this.y + this.bobOffsetY)
+        .setScale(1 + pulse * 0.07)
+        .setAlpha(0.6 + pulse * 0.22);
+      this.frenzyBarBg.setPosition(this.x, this.y + this.frenzyBarOffsetY);
+      this.frenzyBarFill.setPosition(
+        this.x - this.hpBarWidth / 2,
+        this.y + this.frenzyBarOffsetY,
+      );
+    }
+
     if (this.invulnerabilityRemainingMs > 0) {
       this.invulnerabilityRemainingMs = Math.max(0, this.invulnerabilityRemainingMs - dtMs);
       if (this.transforming) {
@@ -236,6 +289,9 @@ export class Player {
     this.shadow.setPosition(x, y + this.spriteSize * 0.42);
     this.hpBarBg.setPosition(x, y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(x - this.hpBarWidth / 2, y + this.hpBarOffsetY);
+    this.frenzyAura.setPosition(x, y + this.bobOffsetY);
+    this.frenzyBarBg.setPosition(x, y + this.frenzyBarOffsetY);
+    this.frenzyBarFill.setPosition(x - this.hpBarWidth / 2, y + this.frenzyBarOffsetY);
   }
 
   /** Tiny recoil pulse whenever an automatic weapon fires. */
@@ -251,6 +307,9 @@ export class Player {
     this.invulnerabilityRemainingMs = 0;
     this.hitFlashRemainingMs = 0;
     this.sprite.setAlpha(1).setTintFill(this.hitFlashTint);
+    this.frenzyAura.setVisible(false);
+    this.frenzyBarBg.setVisible(false);
+    this.frenzyBarFill.setVisible(false);
     this.syncHpBar(0, 1);
   }
 
@@ -262,6 +321,54 @@ export class Player {
     this.shadow.setVisible(false);
     this.hpBarBg.setVisible(false);
     this.hpBarFill.setVisible(false);
+    this.frenzyAura.setVisible(false);
+    this.frenzyBarBg.setVisible(false);
+    this.frenzyBarFill.setVisible(false);
+  }
+
+  /**
+   * Shows the fire-gold aura and the thin timer bar under the HP bar while
+   * Frenzy is active. `ratio` is the remaining fraction (0 hides the effect).
+   */
+  public setFrenzyRemaining(ratio: number): void {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const active = clamped > 0;
+    if (active !== this.frenzyActive) {
+      this.frenzyActive = active;
+      this.frenzyAura.setVisible(active);
+      this.frenzyBarBg.setVisible(active);
+      this.frenzyBarFill.setVisible(active);
+      if (active) {
+        // Place it in the same frame the pickup is collected, not one frame later.
+        this.frenzyAura
+          .setPosition(this.x, this.y + this.bobOffsetY)
+          .setScale(1)
+          .setAlpha(0.8);
+        this.frenzyBarBg.setPosition(this.x, this.y + this.frenzyBarOffsetY);
+        this.frenzyBarFill.setPosition(
+          this.x - this.hpBarWidth / 2,
+          this.y + this.frenzyBarOffsetY,
+        );
+      } else {
+        this.frenzyPulseMs = 0;
+      }
+    }
+    if (active) {
+      this.frenzyBarFill.width = Math.max(0, this.hpBarWidth * clamped);
+    }
+  }
+
+  private drawFrenzyAura(): void {
+    const s = this.spriteSize;
+    this.frenzyAura.clear();
+    this.frenzyAura.fillStyle(0xff9f1c, 0.13);
+    this.frenzyAura.fillCircle(0, 3, s * 0.64);
+    this.frenzyAura.fillStyle(0xffd166, 0.1);
+    this.frenzyAura.fillCircle(0, 6, s * 0.47);
+    this.frenzyAura.lineStyle(2, 0xffc04d, 0.55);
+    this.frenzyAura.strokeCircle(0, 3, s * 0.57);
+    this.frenzyAura.lineStyle(1, 0xff7a18, 0.4);
+    this.frenzyAura.strokeCircle(0, 6, s * 0.39);
   }
 
   /** Updates the world-space health bar beneath the player using high-contrast thresholds. */
@@ -386,5 +493,8 @@ export class Player {
     this.shadow.destroy();
     this.hpBarBg.destroy();
     this.hpBarFill.destroy();
+    this.frenzyAura.destroy();
+    this.frenzyBarBg.destroy();
+    this.frenzyBarFill.destroy();
   }
 }

@@ -444,14 +444,27 @@ export class AudioSystem {
     }
   }
 
-  /** Sharp two-tone tactical warning chime when a periodic random event wave spawns. */
+  /**
+   * Cinematic warning for random event waves: a descending sub-bass slam under
+   * a detuned war-horn chord, loud enough to cut through music and gunfire.
+   */
   public playEventAlert(): void {
     const ctx = this.readyContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    this.triggerTone(ctx, 'sawtooth', 330.0, 440.0, 0.11, 0.15, now);
-    this.triggerTone(ctx, 'triangle', 493.88, 659.25, 0.16, 0.18, now + 0.1);
+    // Sub-bass impact + felt low thud.
+    this.triggerTone(ctx, 'sine', 104, 28, 0.6, 0.4, now);
+    this.triggerTone(ctx, 'triangle', 58, 22, 0.72, 0.26, now + 0.015);
+    this.triggerNoiseBurst(ctx, 3600, 420, 0.9, 0.3, 0.16, now);
+
+    // Filtered metallic war-horn chord, slightly detuned and falling away.
+    const horn = [164.81, 220.0, 246.94, 329.63];
+    for (let i = 0; i < horn.length; i += 1) {
+      const t = now + 0.035 + i * 0.018;
+      this.triggerTone(ctx, 'sawtooth', horn[i], horn[i] * 0.93, 0.66, 0.17, t);
+      this.triggerTone(ctx, 'square', horn[i] * 0.5, horn[i] * 0.47, 0.5, 0.08, t);
+    }
   }
 
   /** Deep ominous horn chord played when an Era Boss spawns. */

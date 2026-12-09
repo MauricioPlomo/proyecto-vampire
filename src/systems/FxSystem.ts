@@ -38,7 +38,7 @@ const DEFAULT_BURST: Required<BurstOptions> = {
   spread: Math.PI * 2,
 };
 
-const RING_POOL_SIZE = 10;
+const RING_POOL_SIZE = 16;
 
 /**
  * Lightweight manual particle/line effects layer. It avoids per-hit tweens and
@@ -340,6 +340,55 @@ export class FxSystem {
       }
       this.lightning(points, color, 190);
     }
+  }
+
+  /**
+   * Event spawn portal: an expanding rune ring on the ground, a short vertical
+   * additive flash and a few rising embers tinted by the wave type.
+   */
+  public eventPortal(x: number, y: number, color: number): void {
+    this.ring(x, y, 58, color, 420, 2.6);
+    this.energyPillar(x + (Math.random() - 0.5) * 20, y + 12, color, 46, 300);
+    this.burst(x, y, 4, color, {
+      speedMin: 18,
+      speedMax: 78,
+      sizeMin: 2,
+      sizeMax: 5,
+      lifeMs: 400,
+      drag: 1.1,
+      gravity: -190,
+      angle: -Math.PI / 2,
+      spread: 1.3,
+    });
+  }
+
+  /** Rising golden ember around the hero while Frenzy is active. */
+  public frenzySpark(x: number, y: number): void {
+    this.burst(x + (Math.random() - 0.5) * 44, y + 16, 1, 0xffc04d, {
+      speedMin: 12,
+      speedMax: 54,
+      sizeMin: 1.5,
+      sizeMax: 4,
+      lifeMs: 520,
+      drag: 0.4,
+      gravity: -420,
+      angle: -Math.PI / 2,
+      spread: 0.6,
+    });
+  }
+
+  /** Golden pickup pop: a quick ring plus a dense upward spark shower. */
+  public frenzyBurst(x: number, y: number): void {
+    this.ring(x, y, 86, 0xffd166, 380, 3);
+    this.burst(x, y, 18, 0xffc04d, {
+      speedMin: 70,
+      speedMax: 260,
+      sizeMin: 3,
+      sizeMax: 8,
+      lifeMs: 520,
+      drag: 1.9,
+      gravity: -120,
+    });
   }
 
   /** Full-screen Cataclismo Cronológico blast: layered rings, rays and debris. */

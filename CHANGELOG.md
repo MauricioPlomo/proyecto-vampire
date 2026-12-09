@@ -2,6 +2,15 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 00:10 — Presencia de eventos, frenesí visible y Ulti accesible en DEV
+### Añadido
+- `AudioSystem.playEventAlert`: impacto grave cinematográfico con sub-bass descendente, estruendo metálico y acorde de cuerno de guerra detunado, audible por encima de música y disparos.
+- Portales de invocación en cada spawn de oleada (`FxSystem.eventPortal`): anillo de runa expansivo, pilar aditivo breve y ascuas, tintados en carmesí (Enjambre/Línea de Fuego), púrpura (Élite) y dorado (Horda Dorada) mediante el nuevo callback `onEventSpawn` de `WaveSystem`.
+- Estandarte táctico de evento en el tercio superior: placa forjada con título y subtítulo, entrada con golpe de escala `Back.easeOut`, línea dorada animada con remate carmesí y salida limpia a los 1,8 s.
+- Frenesí visible: aura ígnea pulsante y chispas ascendentes alrededor del sprite, pulso dorado en los bordes de pantalla al recogerlo y barra fina dorada con el tiempo restante bajo la barra de vida en mundo.
+- Botón «Cargar Ulti 100%» en el bloque Estado de la pestaña DEV, con evento `DEBUG_CHARGE_ULTIMATE` atendido por `GameScene`.
+- Test de reinicio de la Ulti tras `GameState.reset()`; `npm test` pasa a 29/29.
+
 ## 2026-12-09 23:59 — Ajustes persistentes y pestaña lateral de desarrollo
 ### Añadido
 - `UserSettings` en `core/types` y `settings` en `SaveSystem`: música y efectos al 80%, números de daño, temblor de cámara y FPS activos, pestaña DEV desactivada; `updateSettings` sanea, redondea volúmenes a pasos del 10% y persiste al instante.

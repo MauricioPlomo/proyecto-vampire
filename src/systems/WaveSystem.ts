@@ -47,6 +47,8 @@ export class WaveSystem {
   private readonly onRandomEvent?: (payload: RandomEventStartedPayload) => void;
   /** Optional scenery test so enemies never spawn inside impassable blocks. */
   private readonly isSpawnBlocked?: (x: number, y: number, radius: number) => boolean;
+  /** Notifies the scene so it can paint the event portal under each spawn. */
+  private readonly onEventSpawn?: (x: number, y: number, kind: RandomEventKind) => void;
 
   private activeEnemyIds: string[];
   private baseSpawnIntervalMs: number;
@@ -74,6 +76,7 @@ export class WaveSystem {
     randomEventsData?: RandomEventsDataConfig,
     onRandomEvent?: (payload: RandomEventStartedPayload) => void,
     isSpawnBlocked?: (x: number, y: number, radius: number) => boolean,
+    onEventSpawn?: (x: number, y: number, kind: RandomEventKind) => void,
   ) {
     this.enemyPool = enemyPool;
     this.waveConfig = waveConfig;
@@ -84,6 +87,7 @@ export class WaveSystem {
     this.randomEventsData = randomEventsData;
     this.onRandomEvent = onRandomEvent;
     this.isSpawnBlocked = isSpawnBlocked;
+    this.onEventSpawn = onEventSpawn;
     this.nextEventDelayMs = this.rollNextEventDelay(true);
   }
 
@@ -461,6 +465,7 @@ export class WaveSystem {
         tintColor: kind === 'elite_squad' || kind === 'golden_horde' ? cfg.bannerColor : undefined,
         sizeScale: kind === 'elite_squad' ? 1.15 : 1,
       });
+      this.onEventSpawn?.(free.x, free.y, kind);
       spawned += 1;
     }
 

@@ -10,7 +10,7 @@ import {
 } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import { GameState, ULTIMATE_CHARGE_PER_GEM } from '../core/GameState';
-import { frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
+import { clamp, frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
 import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
 import type {
@@ -18,6 +18,7 @@ import type {
   EraConfig,
   GameConfig,
   GameOverSummary,
+  RandomEventKind,
   UserSettings,
   Vec2,
 } from '../core/types';
@@ -41,6 +42,14 @@ import { PickupSystem } from '../systems/PickupSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { type TacticalCombatState, WaveSystem } from '../systems/WaveSystem';
 import { getRenderDpr } from '../ui/theme';
+
+/** Portal tint per random event: crimson tide, purple elite and golden horde. */
+const EVENT_PORTAL_COLORS: Record<RandomEventKind, number> = {
+  swarm: 0xdc2626,
+  elite_squad: 0xa855f7,
+  firing_line: 0xe11d48,
+  golden_horde: 0xf5c542,
+};
 
 /**
  * Resolves the discrete tactical zoom target (`bossZoom` > `eventZoom` > `normalZoom`)
@@ -102,6 +111,7 @@ export class GameScene extends Phaser.Scene {
 
   private ultimateSlowmoMs = 0;
   private screenShakeEnabled = true;
+  private frenzyFxAccumulatorMs = 0;
   private evolutionActive = false;
   private evolutionElapsedMs = 0;
   private evolutionClimaxDone = false;
@@ -166,6 +176,7 @@ export class GameScene extends Phaser.Scene {
     this.deathShards = [];
     this.ultimateSlowmoMs = 0;
     this.screenShakeEnabled = true;
+    this.frenzyFxAccumulatorMs = 0;
     this.evolutionActive = false;
     this.evolutionElapsedMs = 0;
     this.evolutionClimaxDone = false;
@@ -312,6 +323,8 @@ export class GameScene extends Phaser.Scene {
         this.game.events.emit(GAME_EVENTS.EVENT_WAVE_STARTED, eventPayload);
       },
       (x, y, radius) => this.obstacleSystem?.isBlocked(x, y, radius) ?? false,
+      (x, y, kind) =>
+        this.fxSystem?.eventPortal(x, y, EVENT_PORTAL_COLORS[kind] ?? 0xdc2626),
     );
     this.pickupSystem = new PickupSystem({
       xpGemPool: this.xpGemPool,
@@ -358,6 +371,9 @@ export class GameScene extends Phaser.Scene {
           this.floatingTextSystem?.spawnWorldText(x, y, 'IMÁN TOTAL', color);
         } else if (effect === 'frenzy') {
           this.floatingTextSystem?.spawnWorldText(x, y, 'FRENESÍ', color);
+          this.fxSystem?.frenzyBurst(x, y);
+          this.player?.setFrenzyRemaining(1);
+          this.game.events.emit(GAME_EVENTS.FRENZY_ACTIVATED);
         } else if (effect === 'gold') {
           this.floatingTextSystem?.spawnWorldText(x, y, `+${coinsGranted} ORO`, color);
         }
@@ -451,6 +467,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.on(GAME_EVENTS.DEBUG_HEAL_PLAYER, this.onDebugHealPlayer, this);
     this.game.events.on(GAME_EVENTS.DEBUG_NEXT_ERA, this.onDebugNextEra, this);
     this.game.events.on(GAME_EVENTS.DEBUG_CLEAR_ENEMIES, this.onDebugClearEnemies, this);
+    this.game.events.on(GAME_EVENTS.DEBUG_CHARGE_ULTIMATE, this.onDebugChargeUltimate, this);
     this.game.events.on(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.on(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.on(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
@@ -527,6 +544,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.gameState.updateBuffs(dtMs);
+    this.updateFrenzyFeedback(dtMs);
     this.waveSystem.recycleOutOfRange(this.cameras.main, this.player);
     this.eraSystem.update(dtMs, this.cameras.main);
     this.waveSystem.update(dtMs, this.cameras.main, this.player);
@@ -967,6 +985,35 @@ export class GameScene extends Phaser.Scene {
     this.registry.set(REGISTRY_KEYS.ACTIVE_BOSS, null);
   }
 
+  private onDebugChargeUltimate(): void {
+    if (!this.gameState) {
+      return;
+    }
+    this.gameState.ultimateCharge = this.gameState.ultimateMaxCharge;
+  }
+
+  /** Aura pulse, rising embers and world timer bar while Frenzy is active. */
+  private updateFrenzyFeedback(dtMs: number): void {
+    if (!this.player || !this.gameState) {
+      return;
+    }
+    const remaining = this.gameState.frenzyRemainingMs;
+    if (remaining <= 0) {
+      this.player.setFrenzyRemaining(0);
+      this.frenzyFxAccumulatorMs = 0;
+      return;
+    }
+
+    const ratio = clamp(remaining / Math.max(1, this.gameState.frenzyDurationMs), 0, 1);
+    this.player.setFrenzyRemaining(ratio);
+
+    this.frenzyFxAccumulatorMs += dtMs;
+    if (this.frenzyFxAccumulatorMs >= 90) {
+      this.frenzyFxAccumulatorMs = 0;
+      this.fxSystem?.frenzySpark(this.player.x, this.player.y);
+    }
+  }
+
   /**
    * Saiyan-style era evolution: 1.3 s of charged zoom, golden pillars and
    * lightning around the hero, then a flash, the new era sprite, a repulsion
@@ -1155,6 +1202,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.off(GAME_EVENTS.DEBUG_HEAL_PLAYER, this.onDebugHealPlayer, this);
     this.game.events.off(GAME_EVENTS.DEBUG_NEXT_ERA, this.onDebugNextEra, this);
     this.game.events.off(GAME_EVENTS.DEBUG_CLEAR_ENEMIES, this.onDebugClearEnemies, this);
+    this.game.events.off(GAME_EVENTS.DEBUG_CHARGE_ULTIMATE, this.onDebugChargeUltimate, this);
     this.game.events.off(GAME_EVENTS.TOGGLE_FAST_ERAS, this.onToggleFastEras, this);
     this.game.events.off(GAME_EVENTS.SET_ERA, this.onSetEra, this);
     this.game.events.off(GAME_EVENTS.ERA_CHANGED, this.onEraChangedFeedback, this);
