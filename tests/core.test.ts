@@ -9,6 +9,7 @@ import {
   resolveCircleFromRect,
   type ObstacleRect,
 } from '../src/core/obstacles';
+import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
 import { SaveSystem, type StorageLike } from '../src/systems/SaveSystem';
 
@@ -95,6 +96,44 @@ describe('GameState', () => {
 
     expect(picks).toHaveLength(3);
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+});
+
+describe('viewport zoom', () => {
+  it('magnifies larger windows so the visible world keeps the design width', () => {
+    const scale = resolveViewportZoomScale(1920, 1080, 1280, 720, 0.85, 1.6);
+
+    expect(scale).toBeCloseTo(1.5);
+    expect(1920 / scale).toBeCloseTo(1280);
+  });
+
+  it('clamps tiny and oversized viewports', () => {
+    expect(resolveViewportZoomScale(360, 640, 1280, 720, 0.85, 1.6)).toBe(0.85);
+    expect(resolveViewportZoomScale(3840, 2160, 1280, 720, 0.85, 1.6)).toBe(1.6);
+  });
+
+  it('stays neutral at the design resolution', () => {
+    expect(resolveViewportZoomScale(1280, 720, 1280, 720, 0.85, 1.6)).toBeCloseTo(1);
+  });
+});
+
+describe('procedural walk pose', () => {
+  it('stays neutral while idle and keeps the current phase', () => {
+    expect(computeWalkPose(1.2, 0, 24, 32, false)).toEqual({
+      phase: 1.2,
+      bobY: 0,
+      scaleX: 1,
+      scaleY: 1,
+    });
+  });
+
+  it('bobs upward and squashes when covered distance advances the phase', () => {
+    const pose = computeWalkPose(0, 6, 24, 32, true);
+
+    expect(pose.phase).toBeGreaterThan(0);
+    expect(pose.bobY).toBeLessThan(0);
+    expect(pose.scaleY).toBeGreaterThan(1);
+    expect(pose.scaleX).toBeLessThan(1);
   });
 });
 

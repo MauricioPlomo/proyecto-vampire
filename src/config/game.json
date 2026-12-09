@@ -30,7 +30,11 @@
     "normalZoom": 1,
     "eventZoom": 0.9,
     "bossZoom": 0.84,
-    "zoomLerp": 0.025
+    "zoomLerp": 0.025,
+    "designWidth": 1280,
+    "designHeight": 720,
+    "minViewportScale": 0.85,
+    "maxViewportScale": 1.6
   },
   "player": {
     "spawnX": 0,

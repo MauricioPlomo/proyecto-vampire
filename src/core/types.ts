@@ -321,6 +321,10 @@ export interface GameConfig {
     eventZoom: number;
     bossZoom: number;
     zoomLerp: number;
+    designWidth: number;
+    designHeight: number;
+    minViewportScale: number;
+    maxViewportScale: number;
   };
   player: {
     spawnX: number;

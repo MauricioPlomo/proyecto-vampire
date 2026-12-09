@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
+import { computeWalkPose } from '../core/math';
 import type { EnemyArchetype, EnemyConfig, SpatialEntity } from '../core/types';
 
 let nextEnemyId = 1;
@@ -51,6 +52,13 @@ export class Enemy implements SpatialEntity {
   private hitFlashDurationMs = 80;
   private hitFlashRemainingMs = 0;
   private telegraphing = false;
+  private telegraphScale = 1;
+  private walkPhase = 0;
+  private facing = 1;
+  private prevX = 0;
+  private prevY = 0;
+  private lastDisplayWidth = -1;
+  private lastDisplayHeight = -1;
   private knockbackResistance = 0;
   private knockbackVx = 0;
   private knockbackVy = 0;
@@ -119,12 +127,21 @@ export class Enemy implements SpatialEntity {
     this.hitFlashRemainingMs = 0;
     this.active = true;
 
+    this.prevX = x;
+    this.prevY = y;
+    this.walkPhase = 0;
+    this.facing = 1;
+    this.telegraphScale = 1;
+    this.lastDisplayWidth = -1;
+    this.lastDisplayHeight = -1;
+
     this.sprite
       .setTexture(visual.textureKey)
-      .setDisplaySize(config.size, config.size)
       .setDepth(this.isBoss ? 7 : 5)
       .setPosition(x, y)
-      .setRotation(0);
+      .setRotation(0)
+      .setFlipX(false);
+    this.applyDisplaySize();
     this.applyBaseTint();
     this.sprite.setActive(true).setVisible(true);
   }
@@ -151,7 +168,9 @@ export class Enemy implements SpatialEntity {
     if (mods.sizeScale !== undefined && mods.sizeScale !== 1) {
       this.baseSize = Math.round(this.baseSize * mods.sizeScale);
       this.radius = Math.round(this.radius * mods.sizeScale);
-      this.sprite.setDisplaySize(this.baseSize, this.baseSize);
+      this.lastDisplayWidth = -1;
+      this.lastDisplayHeight = -1;
+      this.applyDisplaySize();
     }
     if (mods.tintColor && !this.usesCustomSprite) {
       this.baseTint = parseHexColor(mods.tintColor);
@@ -163,12 +182,13 @@ export class Enemy implements SpatialEntity {
   public setTelegraphVisual(active: boolean, pulse = false, color = 0xffffff): void {
     if (active) {
       this.telegraphing = true;
-      const scaleSize = pulse ? this.baseSize * 1.24 : this.baseSize * 1.14;
-      this.sprite.setDisplaySize(scaleSize, scaleSize);
+      this.telegraphScale = pulse ? 1.24 : 1.14;
       this.sprite.setTintFill(color);
+      this.applyDisplaySize();
     } else if (this.telegraphing) {
       this.telegraphing = false;
-      this.sprite.setDisplaySize(this.baseSize, this.baseSize);
+      this.telegraphScale = 1;
+      this.applyDisplaySize();
       if (this.hitFlashRemainingMs <= 0) {
         this.applyBaseTint();
       }
@@ -208,12 +228,39 @@ export class Enemy implements SpatialEntity {
     }
   }
 
-  /** Syncs sprite transform with mathematical coordinates. */
-  public syncSprite(rotationRad?: number): void {
-    this.sprite.setPosition(this.x, this.y);
-    if (rotationRad !== undefined) {
-      this.sprite.setRotation(rotationRad);
+  /**
+   * Syncs the sprite transform and advances the procedural walk cycle.
+   * Front-facing art is flipped and bobbed; it is never rotated towards the
+   * player, which used to make every enemy spin on its own axis.
+   */
+  public syncSprite(dtMs = 16): void {
+    const dx = this.x - this.prevX;
+    const dy = this.y - this.prevY;
+    const moved = Math.hypot(dx, dy);
+
+    this.prevX = this.x;
+    this.prevY = this.y;
+
+    // Ignore teleports (boss recycling, spawn relocation) so the stride never jumps,
+    // while still animating charge dashes (up to ~3.5x base speed).
+    const maxStep = Math.max((this.speed * 4 * Math.max(dtMs, 1)) / 1000, this.baseSize);
+    const walking = moved > 0.01 && moved <= maxStep;
+    const pose = computeWalkPose(
+      this.walkPhase,
+      moved,
+      this.baseSize * 0.8,
+      this.baseSize,
+      walking,
+    );
+    this.walkPhase = pose.phase;
+
+    if (walking && Math.abs(dx) > 0.01) {
+      this.facing = dx < 0 ? -1 : 1;
     }
+
+    this.sprite.setPosition(this.x, this.y + pose.bobY);
+    this.sprite.setFlipX(this.facing < 0);
+    this.applyDisplaySize(pose.scaleX, pose.scaleY);
   }
 
   /** Applies damage and triggers a brief hit flash; returns true if killed. */
@@ -258,6 +305,13 @@ export class Enemy implements SpatialEntity {
     this.isEventEnemy = false;
     this.usesCustomSprite = false;
     this.telegraphing = false;
+    this.telegraphScale = 1;
+    this.walkPhase = 0;
+    this.facing = 1;
+    this.prevX = 0;
+    this.prevY = 0;
+    this.lastDisplayWidth = -1;
+    this.lastDisplayHeight = -1;
     this.hitFlashRemainingMs = 0;
     this.knockbackVx = 0;
     this.knockbackVy = 0;
@@ -275,6 +329,18 @@ export class Enemy implements SpatialEntity {
 
   public destroy(): void {
     this.sprite.destroy();
+  }
+
+  /** Applies base size, telegraph emphasis and per-frame stride deformation. */
+  private applyDisplaySize(stretchX = 1, stretchY = 1): void {
+    const width = this.baseSize * this.telegraphScale * stretchX;
+    const height = this.baseSize * this.telegraphScale * stretchY;
+    if (width === this.lastDisplayWidth && height === this.lastDisplayHeight) {
+      return;
+    }
+    this.lastDisplayWidth = width;
+    this.lastDisplayHeight = height;
+    this.sprite.setDisplaySize(width, height);
   }
 
   private applyBaseTint(): void {

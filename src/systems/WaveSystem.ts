@@ -213,7 +213,7 @@ export class WaveSystem {
       const pos = this.sampleEdgePoint(camera, (this.waveConfig.spawnMarginPx + 24) * marginScale, edge);
       enemy.x = pos.x;
       enemy.y = pos.y;
-      enemy.syncSprite(Math.atan2(player.y - enemy.y, player.x - enemy.x));
+      enemy.syncSprite();
     }
   }
 

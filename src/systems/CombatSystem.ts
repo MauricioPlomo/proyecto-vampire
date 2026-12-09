@@ -147,9 +147,7 @@ export class CombatSystem {
 
       this.resolvePlayerContact(enemy, player);
 
-      const facingX = enemy.aiPhase === 'dashing' ? enemy.dashDirX : dx;
-      const facingY = enemy.aiPhase === 'dashing' ? enemy.dashDirY : dy;
-      enemy.syncSprite(Math.atan2(facingY, facingX));
+      enemy.syncSprite(dtMs);
     }
   }
 

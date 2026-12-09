@@ -9,7 +9,7 @@ import {
 } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import { GameState } from '../core/GameState';
-import { frameRateIndependentLerp } from '../core/math';
+import { frameRateIndependentLerp, resolveViewportZoomScale } from '../core/math';
 import { ObjectPool } from '../core/ObjectPool';
 import { SpatialGrid } from '../core/SpatialGrid';
 import type { ActiveBossSnapshot, EraConfig, GameConfig, GameOverSummary, Vec2 } from '../core/types';
@@ -85,6 +85,7 @@ export class GameScene extends Phaser.Scene {
   private deathFadeStarted = false;
   private deathShards: Phaser.GameObjects.Sprite[] = [];
   private tacticalZoomFactor = gameConfig.camera.normalZoom;
+  private viewportZoomScale = 1;
   private playerPositionState: Vec2 = { x: 0, y: 0 };
   private bossSnapshot: ActiveBossSnapshot = { name: '', hp: 0, maxHp: 1 };
 
@@ -364,7 +365,8 @@ export class GameScene extends Phaser.Scene {
     this.tacticalZoomFactor = gameConfig.camera.normalZoom;
     const camera = this.cameras.main;
     camera.resetFX();
-    camera.setZoom(getRenderDpr() * this.tacticalZoomFactor);
+    this.viewportZoomScale = this.computeViewportZoom();
+    camera.setZoom(getRenderDpr() * this.viewportZoomScale * this.tacticalZoomFactor);
     camera.centerOn(this.player.x, this.player.y);
     this.pickupSystem.spawnInitialProps(this.player.x, this.player.y, camera);
     camera.startFollow(
@@ -542,7 +544,7 @@ export class GameScene extends Phaser.Scene {
       this.player.shatterHide();
       this.spawnDeathExplosion(this.player.x, this.player.y);
       this.cameras.main.zoomTo(
-        1.38 * getRenderDpr(),
+        1.38 * getRenderDpr() * this.viewportZoomScale,
         GameScene.DEATH_SEQUENCE_DURATION_MS - GameScene.DEATH_HITSTOP_MS,
         'Cubic.easeOut',
         true,
@@ -578,11 +580,29 @@ export class GameScene extends Phaser.Scene {
       this.tacticalZoomFactor += (targetFactor - this.tacticalZoomFactor) * zoomStep;
     }
 
-    const targetZoom = getRenderDpr() * this.tacticalZoomFactor;
     const camera = this.cameras.main;
+    this.viewportZoomScale = this.computeViewportZoom();
+    const targetZoom = getRenderDpr() * this.viewportZoomScale * this.tacticalZoomFactor;
     if (camera.zoom !== targetZoom) {
       camera.setZoom(targetZoom);
     }
+  }
+
+  /**
+   * Keeps the visible world at the design size regardless of monitor size: a
+   * 1920x1080 window zooms 1.5x, so sprites are not tiny on desktop.
+   */
+  private computeViewportZoom(): number {
+    const dpr = getRenderDpr();
+    const camera = this.cameras.main;
+    return resolveViewportZoomScale(
+      camera.width / dpr,
+      camera.height / dpr,
+      gameConfig.camera.designWidth,
+      gameConfig.camera.designHeight,
+      gameConfig.camera.minViewportScale,
+      gameConfig.camera.maxViewportScale,
+    );
   }
 
   private spawnDeathExplosion(x: number, y: number): void {

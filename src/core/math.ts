@@ -164,6 +164,60 @@ export function stepPosition(
 }
 
 /**
+ * Resolves the camera zoom for the current CSS viewport so the visible world
+ * keeps the design size (a 1920x1080 window magnifies 1.5x instead of showing
+ * 1920 world pixels), clamped for tiny and very large screens.
+ */
+export function resolveViewportZoomScale(
+  cssWidth: number,
+  cssHeight: number,
+  designWidth: number,
+  designHeight: number,
+  minScale: number,
+  maxScale: number,
+): number {
+  const widthScale = cssWidth / Math.max(1, designWidth);
+  const heightScale = cssHeight / Math.max(1, designHeight);
+  return clamp(Math.min(widthScale, heightScale), minScale, maxScale);
+}
+
+export interface WalkPose {
+  phase: number;
+  bobY: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+const WALK_TAU = Math.PI * 2;
+
+/**
+ * Advances a procedural walk cycle from the distance covered this frame.
+ * Sprites are drawn front-facing, so the stride reads as a vertical hop plus
+ * squash/stretch instead of a rotation.
+ */
+export function computeWalkPose(
+  phase: number,
+  movedDistance: number,
+  stridePx: number,
+  bodySize: number,
+  moving: boolean,
+): WalkPose {
+  if (!moving || movedDistance <= 0 || stridePx <= 0) {
+    return { phase, bobY: 0, scaleX: 1, scaleY: 1 };
+  }
+
+  const nextPhase = (phase + (movedDistance / stridePx) * WALK_TAU) % WALK_TAU;
+  const wave = Math.abs(Math.sin(nextPhase));
+
+  return {
+    phase: nextPhase,
+    bobY: -wave * bodySize * 0.06,
+    scaleX: 1 - wave * 0.035,
+    scaleY: 1 + wave * 0.05,
+  };
+}
+
+/**
  * Computes squared despawn radius from viewport dimensions and multiplier
  * without calling Math.sqrt.
  */

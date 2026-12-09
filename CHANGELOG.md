@@ -2,6 +2,21 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-09 14:42 — Escala de cámara por viewport y caminar procedural
+### Añadido
+- `resolveViewportZoomScale` y `computeWalkPose` en `src/core/math.ts`: zoom de cámara derivado del viewport (mundo visible de `1280×720` con límites `0.85–1.6`) y pose de paso procedural (bob, squash y fase por distancia recorrida).
+- `.agents/rules/git-push.md`: regla permanente para commitear y subir cada cambio a GitHub, verificando el deploy de Pages.
+- Tests de zoom de viewport (`1920×1080 → 1.5`, recorte de límites) y de pose de caminar (`npm test` pasa a 14 tests).
+
+### Modificado
+- `game.json` y `GameConfig.camera`: nuevas claves `designWidth`, `designHeight`, `minViewportScale` y `maxViewportScale`; el zoom táctico (`normal/event/boss`) se multiplica sobre la escala de viewport.
+- `Enemy` y `Player`: el sprite se voltea con `flipX`, bota y se deforma según la distancia recorrida; el tamaño está cacheado y respeta el énfasis de telegráfico y el escalado de eventos.
+- `CombatSystem`, `WaveSystem` y `GameScene`: `syncSprite(dtMs)` sustituye a la rotación por `atan2`, y el zoom de muerte se recalcula sobre la nueva base.
+
+### Corregido
+- Los enemigos ya no giran sobre su propio eje al perseguir al jugador: el arte está dibujado de frente y ahora se orienta volteando el sprite.
+- En monitores grandes el personaje y los enemigos se veían demasiado pequeños; el mundo visible vuelve al tamaño de diseño y los sprites se amplían hasta `1.6×`.
+
 ## 2026-12-09 — Escenarios con colisión y arte completo del juego
 ### Añadido
 - `src/core/obstacles.ts` y `src/systems/ObstacleSystem.ts`: escenarios deterministas por chunk de `512 px` con densidad, forma y paleta por era (`rock` en Piedra, `ruin` en Medieval, `barrier` en Futuro), esfera segura de `210 px` alrededor de `(0, 0)` para no nacer atrapado y dibujo únicamente de los chunks visibles.

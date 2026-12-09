@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
-import { stepPosition } from '../core/math';
+import { computeWalkPose, stepPosition } from '../core/math';
 import type { GameConfig, Vec2 } from '../core/types';
 
 /**
@@ -30,6 +30,11 @@ export class Player {
   private readonly defaultSpritePath?: string;
   private readonly spriteSize: number;
   private readonly defaultTintColor: number;
+  private walkPhase = 0;
+  private facing = 1;
+  private bobOffsetY = 0;
+  private lastDisplayWidth = -1;
+  private lastDisplayHeight = -1;
   private activeTextureKey = '';
   private baseTint: number;
   private usesCustomSprite: boolean;
@@ -108,10 +113,29 @@ export class Player {
     this.vx = moveInput.x * effectiveSpeed;
     this.vy = moveInput.y * effectiveSpeed;
 
+    const prevX = this.x;
+    const prevY = this.y;
     const next = stepPosition(this.x, this.y, moveInput.x, moveInput.y, effectiveSpeed, dtSeconds);
     this.x = next.x;
     this.y = next.y;
-    this.sprite.setPosition(this.x, this.y);
+
+    const moved = Math.hypot(this.x - prevX, this.y - prevY);
+    const pose = computeWalkPose(
+      this.walkPhase,
+      moved,
+      this.spriteSize * 0.8,
+      this.spriteSize,
+      moved > 0.01,
+    );
+    this.walkPhase = pose.phase;
+    this.bobOffsetY = pose.bobY;
+    if (moved > 0.01 && Math.abs(this.x - prevX) > 0.01) {
+      this.facing = this.x < prevX ? -1 : 1;
+    }
+
+    this.sprite.setPosition(this.x, this.y + this.bobOffsetY);
+    this.sprite.setFlipX(this.facing < 0);
+    this.applyDisplaySize(pose.scaleX, pose.scaleY);
     this.hpBarBg.setPosition(this.x, this.y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(this.x - this.hpBarWidth / 2, this.y + this.hpBarOffsetY);
 
@@ -141,7 +165,7 @@ export class Player {
   public setPosition(x: number, y: number): void {
     this.x = x;
     this.y = y;
-    this.sprite.setPosition(x, y);
+    this.sprite.setPosition(x, y + this.bobOffsetY);
     this.hpBarBg.setPosition(x, y + this.hpBarOffsetY);
     this.hpBarFill.setPosition(x - this.hpBarWidth / 2, y + this.hpBarOffsetY);
   }
@@ -231,6 +255,8 @@ export class Player {
 
     this.sprite.setTexture(visual.textureKey);
     this.sprite.setDisplaySize(this.spriteSize, this.spriteSize);
+    this.lastDisplayWidth = this.spriteSize;
+    this.lastDisplayHeight = this.spriteSize;
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
       this.sprite.clearTint();
       if (!this.usesCustomSprite) {
@@ -238,6 +264,18 @@ export class Player {
       }
     }
     return changed;
+  }
+
+  /** Applies the per-frame stride deformation without redundant transform writes. */
+  private applyDisplaySize(stretchX = 1, stretchY = 1): void {
+    const width = this.spriteSize * stretchX;
+    const height = this.spriteSize * stretchY;
+    if (width === this.lastDisplayWidth && height === this.lastDisplayHeight) {
+      return;
+    }
+    this.lastDisplayWidth = width;
+    this.lastDisplayHeight = height;
+    this.sprite.setDisplaySize(width, height);
   }
 
   /** Releases visual resources when the scene shuts down. */

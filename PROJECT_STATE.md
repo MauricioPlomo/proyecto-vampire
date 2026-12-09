@@ -1,7 +1,7 @@
 # PROJECT_STATE — Proyecto Vampire
 
 - **Stack**: Vite 6.2.0 + TypeScript 5.7.2 + Phaser 3.90.0 (sin físicas de Phaser; matemática vectorial propia y colisión por distancia²)
-- **Estado**: Fase 4 + UI `unslop` (HiDPI `dpr ≤ 2`, cámara zoom táctico) + suelos `128×128` Fase 5 activos (`stone`, `medieval`, `future`) + arte completo (35 sprites con alfa real) + escenarios con colisión + `DebugPanel` (DEV)
+- **Estado**: Fase 4 + UI `unslop` (HiDPI `dpr ≤ 2`, cámara con escala por viewport × zoom táctico) + suelos `128×128` Fase 5 activos (`stone`, `medieval`, `future`) + arte completo (35 sprites con alfa real) + escenarios con colisión + caminar procedural (`bob`, `squash`, `flipX`) + `DebugPanel` (DEV)
 
 ## Árbol de archivos (`src/`)
 ```text
@@ -64,7 +64,7 @@ src/
   - `display`: `width`, `height`, `backgroundColor`
   - `textures`: `size`, `squareKey`, `circleKey`, `triangleKey`, `diamondKey`, `hexagonKey`, `boltKey`, `chestKey`, `coinKey`
   - `world`: `gridCellSize`, `majorGridEvery`, `gridColor`, `majorGridColor`, `axisColor`, `gridLineAlpha`, `majorGridLineAlpha`
-  - `camera`: `followLerp`, `roundPixels`, `normalZoom`, `eventZoom`, `bossZoom`, `zoomLerp`
+  - `camera`: `followLerp`, `roundPixels`, `normalZoom`, `eventZoom`, `bossZoom`, `zoomLerp`, `designWidth`, `designHeight`, `minViewportScale`, `maxViewportScale`
   - `player`: `spawnX`, `spawnY`, `speed`, `size`, `maxHp`, `invulnerabilityMs`, `color`, `hitFlashColor`, `hitFlashDurationMs`, `textureKey`, `spritePath?`, `hpBar.{width,height,offsetY,bgColor,borderColor,highColor,midColor,lowColor}`
   - `pools`: `enemies`, `projectiles`, `enemyProjectiles`, `xpGems`, `coins`, `chests`, `floatingTexts`, `breakableProps`, `worldPickups`
   - `balance`: `maxMagnetMultiplier`, `maxHpCap`, `maxMoveSpeedMultiplier`, `enemyHpScalingPerMinute`, `enemySpeedScalingPerMinute`, `eraHpStepBonus`, `eraSpeedStepBonus`, `lateGameStartMinute`, `lateGameHpScalingPerMinute`, `maxEnemySpeedScale`, `bossHpScalingPerMinute`
@@ -85,13 +85,14 @@ src/
 - **`src/config/pickups.json`**: `enemyDropChance` (`0.015`), `pickupSettings.{size,radius,magnetSpeed,despawnDistanceMultiplier}`, `propsSettings.{spawnIntervalMs,maxActive,initialCount,spawnMarginPx,dropChance,minorMinCount,minorMaxCount,minorGemValue,minorCoinValue,minorCoinChance}`, `pickups.<id>.{id,name,effect,value,overflowXp?,durationMs?,color,textureKey,spritePath?,weight}`, `propsByEra.<eraId>[].{id,name,textureKey,spritePath?,size,radius,maxHp,color,hitFlashColor}`
 - **`src/config/eras.json`**: `debugFastEras`, `transitionDurationMs`, `eras[]` (`id`, `name`, `durationSeconds`, `fastDurationSeconds`, `backgroundColor`, `gridColor`, `majorGridColor`, `axisColor`, `accentColor`, `floorSpritePath?`, `playerSpritePath?`, `enemyIds[]`, `bossId`, `unlockWeaponIds[]`, `spawnIntervalMs`, `enemiesPerSpawn`), `randomEvents.{minIntervalMs,maxIntervalMs,firstEventMinMs,firstEventMaxMs,events.<swarm|elite_squad|firing_line|golden_horde>}`
 - **`src/config/metaUpgrades.json`**: `upgrades[]` (`id`, `title`, `description`, `stat` [`maxHp|damage|moveSpeed|magnetRadius|coinGain`], `valuePerLevel`, `maxLevel`, `baseCost`, `costMultiplier`, `formatSuffix?`, `formatAsPercent?`, `accentColor`)
-- **Raíz**: `CHANGELOG.md`, `index.html`, `package.json` (`test` → `vitest run`), `tsconfig.json` (`include: ["src"]`), `vite.config.ts` (plugin `public-assets-manifest` / `virtual:public-assets`, `base: './'`, `server.allowedHosts: true`), `tests/core.test.ts`, `scripts/build-sprites.mjs` (pipeline de sprites con `sharp`), `.gitignore`, `.github/workflows/deploy.yml` (build + GitHub Pages)
+- **Raíz**: `CHANGELOG.md`, `index.html`, `package.json` (`test` → `vitest run`), `tsconfig.json` (`include: ["src"]`), `vite.config.ts` (plugin `public-assets-manifest` / `virtual:public-assets`, `base: './'`, `server.allowedHosts: true`), `tests/core.test.ts` (14 tests), `scripts/build-sprites.mjs` (pipeline de sprites con `sharp`), `.agents/rules/project-state.md`, `.agents/rules/git-push.md`, `.gitignore`, `.github/workflows/deploy.yml` (build + GitHub Pages)
 
 ## Sistemas implementados
 - **Core & Config**: `ObjectPool` (`releaseAt` O(1)), `SpatialGrid` (distancia²), `GameState` (curva XP `7/7..70/escalado`, `heal`, `coins`, `frenzy`, relleno `repeatable`, `maxHpCap: 240`, bonos meta), `config/index.ts`, `constants` (`DEBUG_*`), `math`, `types`.
-- **Entidades**: todas soportan `resolveSpriteVisual`: `Player` (`applyEraSprite`, `grantInvulnerability`, `godMode`), `Enemy` (`applyEventModifiers`, `isEventEnemy`), `Projectile`, `XPGem`, `Coin`, `Chest` (`ADD`), `BreakableProp` (pool 40), `WorldPickup` (`pickupId/effect/value`, `size: 34`, anillo `ADD`), `FloatingDamageText`.
+- **Entidades**: todas soportan `resolveSpriteVisual`: `Player` (`applyEraSprite`, `grantInvulnerability`, `godMode`, caminar procedural), `Enemy` (`applyEventModifiers`, `isEventEnemy`, `syncSprite(dtMs)` con `flipX`/bob y sin rotación), `Projectile`, `XPGem`, `Coin`, `Chest` (`ADD`), `BreakableProp` (pool 40), `WorldPickup` (`pickupId/effect/value`, `size: 34`, anillo `ADD`), `FloatingDamageText`.
+- **Caminar procedural**: `computeWalkPose` (fase por distancia, `bobY` hasta `-6 %` del tamaño, `scaleX -3.5 %` / `scaleY +5 %`); los teleport de jefe se descartan comparando el paso con `4× speed` para no disparar la zancada.
 - **Sistemas**: `InputSystem`, `InfiniteGridSystem` (suelo `TileSprite` + transición, cobertura expandida por `1/camera.zoom`), `ObstacleSystem` (escenarios deterministas por chunk de 512 px, forma y paleta por era, esfera segura de 210 px en el origen, dibujo solo de chunks visibles), `EraSystem` (evolución de sprite del jugador y transición por era), `WaveSystem` (`getTacticalCombatState`, márgenes/despawn ajustados a `1/camera.zoom`, `setAutoSpawnEnabled`, reciclaje distancia², pesos de spawn por arquetipo, spawns fuera de muros, eventos 35–45 s), `CombatSystem`, `PickupSystem` (rompibles 1/14/7s, drop 75% menor / 25% perk, `spawnBreakablePropNearPlayer`, collect previo a `releaseAt`, imán 2,5×, merge ≤140 px), `FloatingTextSystem`, `AudioSystem`, `SaveSystem` (`resetShopUpgrades`).
-- **Escenas y UI (`unslop` + `theme.ts`)**: `main.ts` (`Scale.NONE` + `zoom: 1/dpr` con `dpr = min(devicePixelRatio, 2)` y `antialiasGL`), `theme.ts` (`getRenderDpr`, `getLogicalViewport`, `syncUiCameraForDpr`, `resolution: dpr` en textos), `BootScene` (precarga `player_<era>.png` si existe en `public/assets/`), `MenuScene` (`dividerY` explícito sin solapes, hasta `1232 px`, medallones `UpgradeIcons.ts`), `GameScene` (zoom táctico discreto `resolveTacticalZoomMultiplier` congelado en `player.isDying`), `UIScene` (HUD/modales/joystick escalados en lógico CSS y `resolution: dpr`), `GameOverScene`, `DebugPanel` (2 columnas aislado en DEV).
+- **Escenas y UI (`unslop` + `theme.ts`)**: `main.ts` (`Scale.NONE` + `zoom: 1/dpr` con `dpr = min(devicePixelRatio, 2)` y `antialiasGL`), `theme.ts` (`getRenderDpr`, `getLogicalViewport`, `syncUiCameraForDpr`, `resolution: dpr` en textos), `BootScene` (precarga `player_<era>.png` si existe en `public/assets/`), `MenuScene` (`dividerY` explícito sin solapes, hasta `1232 px`, medallones `UpgradeIcons.ts`), `GameScene` (`computeViewportZoom` = `resolveViewportZoomScale(w/dpr, h/dpr)` congelado en `player.isDying`, multiplicado por `resolveTacticalZoomMultiplier`), `UIScene` (HUD/modales/joystick escalados en lógico CSS y `resolution: dpr`), `GameOverScene`, `DebugPanel` (2 columnas aislado en DEV).
 
 ## Assets (`public/assets/`, límite total < 8 MB; peso actual `953 KB` en 38 PNG)
 - **`floors/` (`128x128` px PNG `RGB`, tileables)**: `stone.png`, `medieval.png`, `future.png` (`99 511 B`).
@@ -102,7 +103,8 @@ src/
 - **Respaldo sin 404**: `BootScene`/`resolveSpriteVisual` siguen generando texturas geométricas tintadas si falta cualquier sprite, y `InfiniteGridSystem` mantiene la cuadrícula procedural.
 
 ## Pendientes
-- [ ] Revisar en partida el arte nuevo a escala real (`32`/`64` px) y el encuadre de los escenarios en cada era.
+- [ ] Revisar en partida la nueva escala de cámara (`1.5×` en `1920×1080`) y la animación de caminar; ajustar amplitudes si el bob resulta mareante.
+- [ ] Animación por frames (atlas) para jugador y jefes: hoy el caminar es procedural, sin arte nuevo.
 - [ ] Bug conocido: `SaveSystem.addCoins()` serializa `localStorage` en cada moneda recogida (posible micro-tirón en móvil).
 - [ ] Bug conocido: `EraSystem` avanza de era al agotar el reloj aunque el jefe siga vivo, por lo que pueden coexistir varios jefes en pantalla.
 - [ ] Prueba visual e interactiva en navegador del flujo completo (`MenuScene` → `GameScene` → `GameOverScene`).
