@@ -2,6 +2,19 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 00:36 — Menú con pestañas, Pactos con iconos y Ficha de Expedición
+### Añadido
+- `ui/menuLayout` con `computeMenuLayout`, `computeHeroGrid` y `computeForgeGrid`: cabecera, rail de pestañas, CTA y rejillas adaptativas sin dependencias de Phaser, cubiertas por 3 tests nuevos (`npm test` pasa a 59/59).
+- Ambiente del menú: 26 brasas/polen cronológico a la deriva con parpadeo suave, marco ornamental de obsidiana/bronce con esquinas doradas y títulos con divisor forjado.
+- Pestañas amplias `[ HÉROES Y PARTIDA ]` y `[ FORJA PERMANENTE ]` junto al botón de Ajustes, con la forja y las monedas conservadas entre expediciones.
+- Tarjetas de héroe completas: sprite real tintado del héroe, nombre grande, descripción del estilo, arma inicial con icono, bonificaciones/penalizaciones en verde/rojo, estado (seleccionado/disponible/bloqueado), condición de desbloqueo o compra con monedas y CTA protagonista `INICIAR EXPEDICIÓN`.
+- `createArcanaMedallion` y 6 emblemas vectoriales propios para los Pactos (rebote, corazón con nova, cristal, reloj con ecos, imán orbital y alambique con moneda).
+- Ficha de Expedición en pausa con bloques `Progreso`, `Atributos activos` (incluye Pacto activo) y `Arsenal equipado` con iconos de armas y etiqueta de fusión.
+
+### Modificado
+- Tarjetas de Pacto Cronológico: medallón violeta en la parte superior, keycaps `[1]`/`[2]`/`[3]` en la esquina superior izquierda y título/descripción más grandes y contrastados; la disposición sigue siendo de 3 columnas en escritorio y apilada en móvil.
+- Menú de pausa: acciones (Reanudar, Ajustes, Reiniciar partida, Menú principal) espaciadas en columna en escritorio y en fila compacta en móvil, con panel de contenido reorganizado a dos columnas o a bloques apilados según el espacio.
+
 ## 2026-12-10 00:45 — Pulido de Orbitales, controles de cartas, audio y HUD
 ### Añadido
 - `core/orbitMotion`: matemática pura del arma orbital (escala de giro por cadencia, crecimiento 2→5 piedras y reparto del anillo interior inverso desde 4 piedras).

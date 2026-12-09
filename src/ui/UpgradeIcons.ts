@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { MetaUpgradeStatType } from '../core/types';
+import type { ArcanaEffectId, MetaUpgradeStatType } from '../core/types';
 import { UI_THEME } from './theme';
 
 interface Point2D {
@@ -514,4 +514,223 @@ function drawCoinStackEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void 
   ];
   gfx.fillStyle(0xfffbeb, 1);
   gfx.fillPoints(glint, true);
+}
+
+/**
+ * Draws the violet medallion used by the six Chronological Pacts: the same
+ * forged octagon frame as the upgrade cards, tuned to the arcane palette, with
+ * a dedicated vector emblem per Pact (zero emojis, pure Phaser Graphics).
+ */
+export function createArcanaMedallion(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  size: number,
+  effect: ArcanaEffectId,
+  accentColor: number,
+): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics({ x, y });
+  const r = size * 0.5;
+
+  drawOctagonFrame(gfx, r, accentColor);
+  gfx.lineStyle(1, 0x7c3aed, 0.5);
+  gfx.strokeCircle(0, 0, r * 0.74);
+
+  const emblemScale = r * 0.58;
+  switch (effect) {
+    case 'seismic_bounce':
+      drawSeismicBounceEmblem(gfx, emblemScale);
+      break;
+    case 'vital_overload':
+      drawVitalOverloadEmblem(gfx, emblemScale);
+      break;
+    case 'crystal_pact':
+      drawCrystalPactEmblem(gfx, emblemScale);
+      break;
+    case 'temporal_echo':
+      drawTemporalEchoEmblem(gfx, emblemScale);
+      break;
+    case 'gravitational_magnet':
+      drawGravitationalMagnetEmblem(gfx, emblemScale);
+      break;
+    case 'war_alchemy':
+      drawWarAlchemyEmblem(gfx, emblemScale);
+      break;
+  }
+
+  return gfx;
+}
+
+/** Rebote Sísmico: a stone striking a wall with two rebound arrows. */
+function drawSeismicBounceEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const stone: Point2D[] = [
+    { x: -s * 0.88, y: s * 0.1 },
+    { x: -s * 0.52, y: -s * 0.42 },
+    { x: -s * 0.1, y: -s * 0.52 },
+    { x: -s * 0.02, y: s * 0.02 },
+    { x: -s * 0.34, y: s * 0.52 },
+    { x: -s * 0.8, y: s * 0.44 },
+  ];
+  gfx.fillStyle(0xcbd5e1, 1);
+  gfx.fillPoints(stone, true);
+  gfx.lineStyle(1.1, 0xf8fafc, 0.85);
+  gfx.strokePoints(stone, true);
+  gfx.lineStyle(1, 0x64748b, 0.8);
+  gfx.lineBetween(-s * 0.6, -s * 0.18, -s * 0.24, s * 0.3);
+
+  // Wall plate
+  gfx.fillStyle(0x4c1d95, 1);
+  gfx.fillRoundedRect(s * 0.16, -s * 0.86, s * 0.24, s * 1.72, 2);
+  gfx.lineStyle(1, 0xc4b5fd, 0.9);
+  gfx.strokeRoundedRect(s * 0.16, -s * 0.86, s * 0.24, s * 1.72, 2);
+
+  // Two rebound arrows leaving the wall
+  gfx.lineStyle(Math.max(1.4, s * 0.16), 0xa855f7, 1);
+  gfx.beginPath();
+  gfx.arc(s * 0.62, -s * 0.34, s * 0.5, Math.PI * 0.62, Math.PI * 1.42);
+  gfx.strokePath();
+  gfx.fillStyle(0xe9d5ff, 1);
+  gfx.fillTriangle(
+    s * 0.96,
+    -s * 0.72,
+    s * 1.1,
+    -s * 0.36,
+    s * 0.76,
+    -s * 0.42,
+  );
+  gfx.fillTriangle(
+    s * 0.34,
+    -s * 0.58,
+    s * 0.6,
+    -s * 0.34,
+    s * 0.28,
+    -s * 0.2,
+  );
+}
+
+/** Sobrecarga Vital: a heart releasing a healing nova. */
+function drawVitalOverloadEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  drawVitalityHeartEmblem(gfx, s * 0.78);
+
+  gfx.lineStyle(1.4, 0xc084fc, 0.95);
+  const rays = 8;
+  for (let i = 0; i < rays; i += 1) {
+    const angle = (Math.PI * 2 * i) / rays - Math.PI / 2;
+    const inner = s * 0.86;
+    const outer = s * 1.16;
+    gfx.lineBetween(
+      Math.cos(angle) * inner,
+      Math.sin(angle) * inner,
+      Math.cos(angle) * outer,
+      Math.sin(angle) * outer,
+    );
+  }
+  gfx.fillStyle(0xf5f3ff, 0.9);
+  gfx.fillCircle(0, 0, Math.max(1.5, s * 0.08));
+}
+
+/** Pacto de Cristal: a faceted amethyst shard with a bright inner facet. */
+function drawCrystalPactEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const shard: Point2D[] = [
+    { x: 0, y: -s * 1.06 },
+    { x: s * 0.6, y: -s * 0.28 },
+    { x: s * 0.34, y: s * 1.02 },
+    { x: -s * 0.34, y: s * 1.02 },
+    { x: -s * 0.6, y: -s * 0.28 },
+  ];
+  gfx.fillStyle(0x7c3aed, 1);
+  gfx.fillPoints(shard, true);
+  gfx.lineStyle(1.2, 0xf5f3ff, 0.9);
+  gfx.strokePoints(shard, true);
+
+  const leftFacet: Point2D[] = [
+    { x: 0, y: -s * 1.06 },
+    { x: 0, y: s * 1.02 },
+    { x: -s * 0.34, y: s * 1.02 },
+    { x: -s * 0.6, y: -s * 0.28 },
+  ];
+  gfx.fillStyle(0xb794f5, 0.72);
+  gfx.fillPoints(leftFacet, true);
+
+  gfx.lineStyle(1, 0xe9d5ff, 0.7);
+  gfx.lineBetween(0, -s * 1.06, 0, s * 1.02);
+  gfx.lineBetween(-s * 0.6, -s * 0.28, s * 0.6, -s * 0.28);
+  gfx.fillStyle(0xffffff, 0.85);
+  gfx.fillCircle(-s * 0.22, -s * 0.5, Math.max(1.2, s * 0.07));
+}
+
+/** Eco Temporal: a clock face trailing two echo arcs. */
+function drawTemporalEchoEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.fillStyle(0x1e1136, 1);
+  gfx.fillCircle(-s * 0.2, 0, s * 0.74);
+  gfx.lineStyle(1.6, 0xc4b5fd, 1);
+  gfx.strokeCircle(-s * 0.2, 0, s * 0.74);
+
+  gfx.lineStyle(Math.max(1.5, s * 0.16), 0xf5f3ff, 1);
+  gfx.lineBetween(-s * 0.2, 0, -s * 0.2, -s * 0.44);
+  gfx.lineBetween(-s * 0.2, 0, s * 0.16, s * 0.16);
+  gfx.fillStyle(0xe9d5ff, 1);
+  gfx.fillCircle(-s * 0.2, 0, Math.max(1.4, s * 0.09));
+
+  gfx.lineStyle(1.5, 0xa855f7, 0.9);
+  gfx.beginPath();
+  gfx.arc(-s * 0.2, 0, s * 0.98, -0.72, 0.72);
+  gfx.strokePath();
+  gfx.lineStyle(1.2, 0xc084fc, 0.6);
+  gfx.beginPath();
+  gfx.arc(-s * 0.2, 0, s * 1.16, -0.6, 0.6);
+  gfx.strokePath();
+}
+
+/** Imán Gravitacional: a magnet pulling an orbiting shard. */
+function drawGravitationalMagnetEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  drawHorseshoeMagnetEmblem(gfx, s * 0.72);
+
+  gfx.lineStyle(1, 0xa855f7, 0.8);
+  gfx.strokeEllipse(0, s * 0.12, s * 2.1, s * 0.9);
+  gfx.fillStyle(0xe9d5ff, 1);
+  gfx.fillCircle(s * 0.9, s * 0.36, Math.max(1.4, s * 0.11));
+  gfx.fillStyle(0xa855f7, 1);
+  gfx.fillCircle(-s * 0.94, -s * 0.12, Math.max(1.2, s * 0.08));
+}
+
+/** Alquimia Bélica: an alembic over a coin, gold for gold spent in war. */
+function drawWarAlchemyEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  // Alembic body
+  const body: Point2D[] = [
+    { x: -s * 0.18, y: -s * 0.62 },
+    { x: s * 0.18, y: -s * 0.62 },
+    { x: s * 0.18, y: -s * 0.16 },
+    { x: s * 0.56, y: s * 0.42 },
+    { x: s * 0.3, y: s * 0.8 },
+    { x: -s * 0.3, y: s * 0.8 },
+    { x: -s * 0.56, y: s * 0.42 },
+    { x: -s * 0.18, y: -s * 0.16 },
+  ];
+  gfx.fillStyle(0x2a1636, 1);
+  gfx.fillPoints(body, true);
+  gfx.lineStyle(1.3, 0xe9d5ff, 0.92);
+  gfx.strokePoints(body, true);
+
+  // Liquid metal
+  const brew: Point2D[] = [
+    { x: -s * 0.44, y: s * 0.3 },
+    { x: s * 0.44, y: s * 0.3 },
+    { x: s * 0.28, y: s * 0.72 },
+    { x: -s * 0.28, y: s * 0.72 },
+  ];
+  gfx.fillStyle(UI_THEME.gold, 0.92);
+  gfx.fillPoints(brew, true);
+
+  // Neck ring + floating coin
+  gfx.fillStyle(UI_THEME.bronze, 1);
+  gfx.fillRoundedRect(-s * 0.24, -s * 0.7, s * 0.48, s * 0.12, 2);
+  gfx.fillStyle(UI_THEME.gold, 1);
+  gfx.fillCircle(0, -s * 0.94, s * 0.2);
+  gfx.lineStyle(1, 0xfff3c4, 0.9);
+  gfx.strokeCircle(0, -s * 0.94, s * 0.2);
+
+  // Arcane sparkle
+  gfx.fillStyle(0xf5f3ff, 0.9);
+  gfx.fillTriangle(s * 0.62, -s * 0.5, s * 0.74, -s * 0.2, s * 0.5, -s * 0.18);
 }

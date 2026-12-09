@@ -1,5 +1,13 @@
 import Phaser from 'phaser';
-import { charactersData, gameConfig, metaUpgradesData, parseHexColor } from '../config';
+import {
+  charactersData,
+  erasData,
+  gameConfig,
+  metaUpgradesData,
+  parseHexColor,
+  resolveSpriteVisual,
+  weaponsConfig,
+} from '../config';
 import { REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import type { CharacterConfig, MetaUpgradeConfig } from '../core/types';
 import type { AudioSystem } from '../systems/AudioSystem';
@@ -19,153 +27,49 @@ import {
 import { SettingsModal } from '../ui/SettingsModal';
 import { createMetaUpgradeMedallion } from '../ui/UpgradeIcons';
 
-export interface MenuShopLayoutMetrics {
-  width: number;
-  height: number;
-  margin: number;
-  isShort: boolean;
-  isVeryShort: boolean;
-  inlineTitleWithWallet: boolean;
-  walletHeight: number;
-  titleY: number;
-  titleFontSize: number;
-  dividerY: number | null;
-  subtitleY: number | null;
-  playY: number;
-  playW: number;
-  playH: number;
-  characterY: number;
-  characterH: number;
-  characterGap: number;
-  shopHeaderY: number;
-  cardsStartY: number;
-  cols: number;
-  rows: number;
-  cardW: number;
-  cardH: number;
-  gapX: number;
-  gapY: number;
-  cardsBottomY: number;
+import {
+  computeForgeGrid,
+  computeHeroGrid,
+  computeMenuLayout,
+  type MenuLayoutMetrics,
+  type MenuTab,
+} from '../ui/menuLayout';
+
+interface AmbientEmber {
+  obj: Phaser.GameObjects.Arc;
+  speedY: number;
+  driftRange: number;
+  driftPeriodMs: number;
+  phase: number;
+  baseAlpha: number;
 }
 
-/**
- * Computes responsive MenuScene layout bounds on a 4px rhythm guaranteeing
- * that the Play button and all shop cards fit 100% inside viewport height.
- */
-export function computeMenuShopLayout(
-  width: number,
-  height: number,
-  itemCount: number,
-): MenuShopLayoutMetrics {
-  const safeCount = Math.max(1, itemCount);
-  const isVeryShort = height < 480;
-  const isShort = height < 640;
-  const margin = isVeryShort ? 12 : isShort ? 16 : 24;
-  const walletHeight = isVeryShort ? 28 : 32;
-  const inlineTitleWithWallet = width >= 760 && isShort;
+const MODIFIER_LABELS: Record<string, string> = {
+  damage: 'Daño',
+  maxHp: 'Vida',
+  fireRate: 'Cadencia',
+  pierce: 'Perforación',
+  projectileRange: 'Alcance',
+  ultimateCharge: 'Carga Ulti',
+  moveSpeed: 'Velocidad',
+};
 
-  let titleY: number;
-  let titleFontSize: number;
-  let dividerY: number | null;
-  let subtitleY: number | null;
-  let playH: number;
-  let playY: number;
-
-  if (inlineTitleWithWallet) {
-    titleFontSize = isVeryShort ? 22 : 28;
-    titleY = margin + walletHeight / 2;
-    dividerY = isVeryShort ? null : titleY + 26;
-    subtitleY = dividerY !== null ? dividerY + 18 : null;
-    playH = isVeryShort ? 36 : 44;
-    const headerBottom = subtitleY !== null ? subtitleY + 10 : titleY + 14;
-    playY = headerBottom + (isVeryShort ? 8 : 14) + playH / 2;
-  } else if (width >= 760) {
-    titleFontSize = 44;
-    titleY = margin + 40;
-    dividerY = titleY + 38;
-    subtitleY = dividerY + 20;
-    playH = 52;
-    playY = subtitleY + 32 + playH / 2;
-  } else {
-    titleFontSize = width < 420 ? 22 : 26;
-    titleY = margin + walletHeight + (isVeryShort ? 14 : isShort ? 18 : 24);
-    dividerY = isVeryShort ? null : titleY + (width < 420 ? 22 : 24);
-    subtitleY = dividerY !== null ? dividerY + 18 : null;
-    playH = isVeryShort ? 36 : isShort ? 40 : 48;
-    const headerBottom = subtitleY !== null ? subtitleY + 10 : titleY + 14;
-    playY = headerBottom + (isVeryShort ? 8 : isShort ? 12 : 18) + playH / 2;
-  }
-
-  const playW = Math.min(width >= 760 && !isShort ? 360 : 320, Math.max(200, width - margin * 2));
-  const characterH = isVeryShort ? 30 : isShort ? 34 : 40;
-  const characterGap = width < 480 ? 6 : 10;
-  const characterY =
-    playY + playH / 2 + (isVeryShort ? 9 : isShort ? 12 : 18) + characterH / 2;
-  const shopHeaderY =
-    characterY + characterH / 2 + (isVeryShort ? 10 : isShort ? 14 : width >= 760 ? 24 : 18);
-  const cardsStartY = shopHeaderY + (isVeryShort ? 14 : isShort ? 16 : 24);
-  const availableH = Math.max(80, height - cardsStartY - margin);
-  const gapX = width < 640 ? 12 : isShort ? 16 : width >= 1000 ? 24 : 20;
-  const gapY = isVeryShort ? 8 : isShort ? 12 : 20;
-
-  let cols = 1;
-  if (width >= 660) {
-    cols = 3;
-  } else if (width >= 480) {
-    const twoColRows = Math.ceil(safeCount / 2);
-    const twoColCardH = Math.floor((availableH - gapY * (twoColRows - 1)) / twoColRows);
-    cols = twoColCardH >= 80 ? 2 : 3;
-  } else {
-    const oneColCardH = Math.floor((availableH - gapY * (safeCount - 1)) / safeCount);
-    cols = oneColCardH >= 52 ? 1 : 2;
-  }
-
-  const rows = Math.ceil(safeCount / cols);
-  const maxRowWidth =
-    cols === 1 ? Math.min(480, width - margin * 2) : Math.min(1232, width - margin * 2);
-  const cardW = Math.floor((maxRowWidth - gapX * (cols - 1)) / cols);
-  const maxRowH = cols === 1 ? 80 : 196;
-  const rawCardH = Math.floor((availableH - gapY * Math.max(0, rows - 1)) / rows);
-  const cardH = Math.max(40, Math.min(maxRowH, rawCardH));
-  const cardsBottomY = cardsStartY + rows * cardH + Math.max(0, rows - 1) * gapY;
-
-  return {
-    width,
-    height,
-    margin,
-    isShort,
-    isVeryShort,
-    inlineTitleWithWallet,
-    walletHeight,
-    titleY,
-    titleFontSize,
-    dividerY,
-    subtitleY,
-    playY,
-    playW,
-    playH,
-    characterY,
-    characterH,
-    characterGap,
-    shopHeaderY,
-    cardsStartY,
-    cols,
-    rows,
-    cardW,
-    cardH,
-    gapX,
-    gapY,
-    cardsBottomY,
-  };
-}
+const AMBIENT_EMBER_COUNT = 26;
 
 /**
- * Start menu and persistent meta-progression shop scene styled with warm obsidian,
- * bronze, and evolutionary gold tokens, typography pairing, and staggered reveal.
+ * Start menu with chronological ember ambience, an ornamental obsidian frame
+ * and two clear tabs: the hero roster + expedition CTA, and the permanent forge.
  */
 export class MenuScene extends Phaser.Scene {
   private container?: Phaser.GameObjects.Container;
+  private chromeGraphics?: Phaser.GameObjects.Graphics;
   private gridGraphics?: Phaser.GameObjects.Graphics;
+  private ambience: AmbientEmber[] = [];
+  private ambienceWidth = 0;
+  private ambienceHeight = 0;
+  private ambienceTimeMs = 0;
+  private activeTab: MenuTab = 'heroes';
+
   private saveSystem?: SaveSystem;
   private audioSystem?: AudioSystem;
   private settingsModal?: SettingsModal;
@@ -184,6 +88,7 @@ export class MenuScene extends Phaser.Scene {
     this.openedAtMs = performance.now();
     this.animateOnNextRebuild = true;
     this.settingsModal = undefined;
+    this.activeTab = 'heroes';
 
     const existingSave = this.registry.get(REGISTRY_KEYS.SAVE_SYSTEM) as SaveSystem | undefined;
     if (existingSave) {
@@ -202,6 +107,7 @@ export class MenuScene extends Phaser.Scene {
     this.cameras.main.fadeIn(240, 18, 16, 14);
 
     this.gridGraphics = this.add.graphics().setDepth(0);
+    this.chromeGraphics = this.add.graphics().setDepth(2);
     this.container = this.add.container(0, 0).setDepth(5);
 
     this.rebuildLayout();
@@ -211,8 +117,6 @@ export class MenuScene extends Phaser.Scene {
     }
     // Ambient loop: the scheduler waits for the first user gesture before audio starts.
     this.audioSystem?.startMusic('stone');
-    // Autoplay policies keep the context suspended until a gesture: resume it
-    // here as well, so menu music starts on the first click or key press.
     const resumeAudio = (): void => this.audioSystem?.unlock();
     this.input.once(Phaser.Input.Events.POINTER_DOWN, resumeAudio);
     this.input.keyboard?.once(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, resumeAudio);
@@ -235,6 +139,28 @@ export class MenuScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
 
+  /** Slow ember/pollen drift: cheap, allocation-free and purely decorative. */
+  public update(_time: number, delta: number): void {
+    if (this.ambience.length === 0) {
+      return;
+    }
+    const dt = Math.min(delta, 50) / 1000;
+    this.ambienceTimeMs += Math.min(delta, 50);
+    for (let i = 0; i < this.ambience.length; i += 1) {
+      const ember = this.ambience[i];
+      const drift = Math.sin(this.ambienceTimeMs / ember.driftPeriodMs + ember.phase);
+      ember.obj.y -= ember.speedY * dt;
+      ember.obj.x += drift * ember.driftRange * dt;
+      if (ember.obj.y < -10) {
+        ember.obj.y = this.ambienceHeight + 10;
+        ember.obj.x = Math.random() * this.ambienceWidth;
+      }
+      ember.obj.setAlpha(
+        ember.baseAlpha * (0.65 + 0.35 * Math.sin(this.ambienceTimeMs / 860 + ember.phase)),
+      );
+    }
+  }
+
   private rebuildLayout(): void {
     if (!this.container || !this.saveSystem) {
       return;
@@ -242,19 +168,20 @@ export class MenuScene extends Phaser.Scene {
 
     this.container.removeAll(true);
     const { width, height, dpr } = syncUiCameraForDpr(this);
-    const upgrades = metaUpgradesData.upgrades;
-    const layout = computeMenuShopLayout(width, height, upgrades.length);
-    const cx = layout.width / 2;
+    const layout = computeMenuLayout(width, height);
+    const cx = width / 2;
 
-    this.drawBackgroundGrid(layout.width, layout.height);
+    this.drawBackgroundGrid(width, height);
+    this.drawOrnamentalFrame(layout);
+    this.ensureAmbience(width, height);
 
     const coins = this.saveSystem.getCoins();
     const isMuted = this.audioSystem?.isMuted() ?? false;
 
-    // Top-right mute icon + carved coin wallet badge (no emojis)
-    const muteSize = layout.walletHeight;
-    const muteCenterX = layout.width - layout.margin - muteSize / 2;
-    const walletCenterY = layout.margin + layout.walletHeight / 2;
+    // Top-right mute + coin wallet, top-left best-run badge and emblem.
+    const muteSize = layout.isVeryShort ? 28 : 32;
+    const muteCenterX = width - layout.margin - muteSize / 2;
+    const walletCenterY = layout.margin + muteSize / 2;
     const muteBtn = createSpeakerToggle(this, muteCenterX, walletCenterY, muteSize, isMuted, () => {
       this.audioSystem?.unlock();
       this.audioSystem?.toggleMute();
@@ -262,12 +189,12 @@ export class MenuScene extends Phaser.Scene {
     });
 
     const walletLabel = `${coins} monedas`;
-    const walletWidth = Math.max(128, walletLabel.length * 8 + 40);
-    const walletRight = layout.width - layout.margin - muteSize - 8;
+    const walletWidth = Math.max(126, walletLabel.length * 8 + 40);
+    const walletRight = width - layout.margin - muteSize - 8;
     const walletCenterX = walletRight - walletWidth / 2;
 
     const walletSurface = this.add.graphics();
-    drawCraftedSurface(walletSurface, walletCenterX, walletCenterY, walletWidth, layout.walletHeight, {
+    drawCraftedSurface(walletSurface, walletCenterX, walletCenterY, walletWidth, muteSize, {
       fillColor: UI_THEME.cardBg,
       strokeColor: UI_THEME.bronze,
       strokeAlpha: 0.45,
@@ -293,17 +220,16 @@ export class MenuScene extends Phaser.Scene {
 
     this.container.add([muteBtn, walletSurface, walletIcon, walletText]);
 
-    // Persistent best-run badge: a visible target that invites one more run.
     const record = this.saveSystem.getRecord();
-    if (record.runs > 0 && layout.width >= 620) {
+    if (record.runs > 0 && width >= 620) {
       const recordSurface = this.add.graphics();
-      const recordWidth = Math.min(260, Math.max(190, layout.width * 0.24));
+      const recordWidth = Math.min(250, Math.max(186, width * 0.23));
       drawCraftedSurface(
         recordSurface,
         layout.margin + recordWidth / 2,
         walletCenterY,
         recordWidth,
-        layout.walletHeight,
+        muteSize,
         {
           fillColor: UI_THEME.cardBg,
           strokeColor: UI_THEME.bronze,
@@ -330,12 +256,11 @@ export class MenuScene extends Phaser.Scene {
       this.container.add([recordSurface, recordText]);
     }
 
-    // Permanent Crono-Maestro emblem earned at Overload wave 10.
-    if (this.saveSystem.hasChronoMasterEmblem() && layout.width >= 620) {
-      const emblemW = Math.min(214, Math.max(176, layout.width * 0.2));
+    if (this.saveSystem.hasChronoMasterEmblem() && width >= 620) {
+      const emblemW = Math.min(214, Math.max(176, width * 0.2));
       const emblemH = 22;
       const emblemX = walletCenterX;
-      const emblemY = walletCenterY + layout.walletHeight / 2 + 14;
+      const emblemY = walletCenterY + muteSize / 2 + 14;
       const emblemBg = this.add.graphics();
       drawCraftedSurface(emblemBg, emblemX, emblemY, emblemW, emblemH, {
         fillColor: UI_THEME.cardBg,
@@ -357,8 +282,7 @@ export class MenuScene extends Phaser.Scene {
       this.container.add([emblemBg, emblemText]);
     }
 
-    // Header block (Display font + signature bronze divider cleanly separated between title and subtitle)
-    const headerGroup = this.add.container(0, 0);
+    // Header
     const titleText = this.add
       .text(cx, layout.titleY, 'Proyecto Vampire', {
         fontFamily: UI_FONTS.DISPLAY,
@@ -368,146 +292,239 @@ export class MenuScene extends Phaser.Scene {
         resolution: dpr,
       })
       .setOrigin(0.5);
-    headerGroup.add(titleText);
 
-    if (layout.dividerY !== null) {
-      const dividerHalfW = layout.width < 580 ? 84 : 128;
-      headerGroup.add(drawBronzeDivider(this, cx, layout.dividerY, dividerHalfW, 0.72));
-    }
-
-    if (layout.subtitleY !== null) {
-      const subtitleText = this.add
-        .text(cx, layout.subtitleY, 'Supervivencia a través de las eras', {
-          fontFamily: UI_FONTS.BODY,
-          fontSize: layout.width < 580 ? '12px' : '14px',
-          fontStyle: '400',
-          color: UI_THEME.textSecondary,
-          resolution: dpr,
-        })
-        .setOrigin(0.5);
-      headerGroup.add(subtitleText);
-    }
-    this.container.add(headerGroup);
-
-    // Primary crafted Play CTA with the settings entry beside it.
-    const settingsW = layout.isVeryShort ? 100 : 118;
-    const rowGap = 10;
-    const playW = Math.min(
-      layout.playW,
-      Math.max(170, layout.width - layout.margin * 2 - settingsW - rowGap),
+    const divider = drawBronzeDivider(
+      this,
+      cx,
+      layout.dividerY,
+      width < 580 ? 90 : 132,
+      0.72,
     );
-    const rowW = playW + rowGap + settingsW;
-    const playX = cx - rowW / 2 + playW / 2;
-    const settingsX = cx + rowW / 2 - settingsW / 2;
 
-    const playButton = createCraftedButton(this, {
-      x: playX,
-      y: layout.playY,
-      width: playW,
-      height: layout.playH,
-      label: 'Jugar',
-      variant: 'primary',
-      fontSize: layout.isVeryShort ? 15 : layout.isShort ? 17 : 19,
-      radius: 8,
-      onClick: () => this.tryStartRun(),
-    });
-    const settingsButton = createCraftedButton(this, {
-      x: settingsX,
-      y: layout.playY,
-      width: settingsW,
-      height: layout.playH,
-      label: 'Ajustes',
-      variant: 'secondary',
-      fontSize: layout.isVeryShort ? 12 : 13,
-      radius: 8,
-      onClick: () => this.openSettingsModal(),
-    });
-    this.container.add([playButton, settingsButton]);
-
-    // Character selector: three archetypes with persistent unlocks.
-    const selectorW = Math.min(layout.width - layout.margin * 2, 560);
-    const charW =
-      (selectorW - layout.characterGap * (charactersData.length - 1)) / charactersData.length;
-    const selectorStartX =
-      cx - (charW * charactersData.length + layout.characterGap * (charactersData.length - 1)) / 2 +
-      charW / 2;
-    for (let i = 0; i < charactersData.length; i += 1) {
-      const button = this.createCharacterButton(
-        selectorStartX + i * (charW + layout.characterGap),
-        layout.characterY,
-        charW,
-        layout.characterH,
-        charactersData[i],
-      );
-      this.container.add(button);
-    }
-
-    const shopSpanW =
-      layout.cols === 1
-        ? layout.cardW
-        : layout.cols * layout.cardW + (layout.cols - 1) * layout.gapX;
-    const shopHeader = this.add
-      .text(cx, layout.shopHeaderY, 'Forja permanente', {
-        fontFamily: UI_FONTS.DISPLAY,
-        fontSize: layout.isVeryShort ? '13px' : layout.isShort ? '14px' : '15px',
-        fontStyle: '600',
-        color: UI_THEME.goldBrightHex,
+    const subtitle = this.add
+      .text(cx, layout.subtitleY, 'Supervivencia a través de las eras', {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: width < 580 ? '11px' : '13px',
+        color: UI_THEME.textSecondary,
         resolution: dpr,
       })
       .setOrigin(0.5);
 
-    const headerBandRules = this.add.graphics();
-    const textHalfW = Math.ceil(shopHeader.width * 0.5) + 16;
-    const rowLeft = cx - shopSpanW * 0.5;
-    const rowRight = cx + shopSpanW * 0.5;
-    if (cx - textHalfW - rowLeft > 24) {
-      headerBandRules.lineStyle(1, UI_THEME.bronze, 0.35);
-      headerBandRules.lineBetween(rowLeft, layout.shopHeaderY, cx - textHalfW, layout.shopHeaderY);
-      headerBandRules.lineBetween(cx + textHalfW, layout.shopHeaderY, rowRight, layout.shopHeaderY);
-    }
-    this.container.add([headerBandRules, shopHeader]);
+    this.container.add([titleText, divider, subtitle]);
 
-    // Permanent shop cards
-    const cardContainers: Phaser.GameObjects.Container[] = [];
-    if (layout.cols === 1) {
-      for (let i = 0; i < upgrades.length; i += 1) {
-        const cardY = layout.cardsStartY + layout.cardH / 2 + i * (layout.cardH + layout.gapY);
-        const card = this.createCompactShopCard(cx, cardY, layout.cardW, layout.cardH, upgrades[i]);
-        cardContainers.push(card);
+    // Tab rail: two wide tabs plus the settings entry, all on one row.
+    const settingsX = layout.tabStartX + layout.tabW * 2 + layout.tabGap + 10 + layout.settingsW / 2;
+    const heroesTab = this.createTabButton(
+      layout.tabStartX + layout.tabW / 2,
+      layout.tabY,
+      layout.tabW,
+      layout.tabH,
+      width < 620 ? 'HÉROES' : '[ HÉROES Y PARTIDA ]',
+      this.activeTab === 'heroes',
+      () => this.setTab('heroes'),
+      dpr,
+    );
+    const forgeTab = this.createTabButton(
+      layout.tabStartX + layout.tabW + layout.tabGap + layout.tabW / 2,
+      layout.tabY,
+      layout.tabW,
+      layout.tabH,
+      width < 620 ? 'FORJA' : '[ FORJA PERMANENTE ]',
+      this.activeTab === 'forge',
+      () => this.setTab('forge'),
+      dpr,
+    );
+    const settingsButton = createCraftedButton(this, {
+      x: settingsX,
+      y: layout.tabY,
+      width: layout.settingsW,
+      height: layout.tabH,
+      label: 'Ajustes',
+      variant: 'secondary',
+      fontSize: width < 620 ? 11 : 12,
+      radius: 8,
+      onClick: () => this.openSettingsModal(),
+    });
+
+    this.container.add([heroesTab, forgeTab, settingsButton]);
+
+    if (this.activeTab === 'heroes') {
+      const grid = computeHeroGrid(layout.cardsAreaW, layout.cardsAreaH, charactersData.length);
+      const heroCards: Phaser.GameObjects.Container[] = [];
+      for (let i = 0; i < charactersData.length; i += 1) {
+        const col = i % grid.cols;
+        const row = Math.floor(i / grid.cols);
+        const itemsInRow = Math.min(grid.cols, charactersData.length - row * grid.cols);
+        const rowW = itemsInRow * grid.cardW + (itemsInRow - 1) * grid.gapX;
+        const rowStartX = cx - rowW / 2 + grid.cardW / 2;
+        const card = this.createHeroCard(
+          rowStartX + col * (grid.cardW + grid.gapX),
+          layout.cardsAreaTop + grid.cardH / 2 + row * (grid.cardH + grid.gapY),
+          grid.cardW,
+          grid.cardH,
+          charactersData[i],
+        );
+        heroCards.push(card);
         this.container.add(card);
       }
-    } else {
-      for (let row = 0; row < layout.rows; row += 1) {
-        const startIdx = row * layout.cols;
-        const itemsInRow = Math.min(layout.cols, upgrades.length - startIdx);
-        const rowTotalW = itemsInRow * layout.cardW + (itemsInRow - 1) * layout.gapX;
-        const rowStartX = cx - rowTotalW / 2 + layout.cardW / 2;
-        const rowY = layout.cardsStartY + layout.cardH / 2 + row * (layout.cardH + layout.gapY);
 
+      const selectedHero =
+        charactersData.find((entry) => entry.id === this.saveSystem?.getSelectedCharacter())
+          ?.name ?? charactersData[0].name;
+      const ctaSubtitle = this.add
+        .text(cx, layout.ctaY - layout.ctaH / 2 - 9, `Héroe: ${selectedHero}`, {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '10px',
+          fontStyle: '600',
+          color: UI_THEME.textMuted,
+          resolution: dpr,
+        })
+        .setOrigin(0.5, 1);
+      const cta = createCraftedButton(this, {
+        x: cx,
+        y: layout.ctaY,
+        width: layout.ctaW,
+        height: layout.ctaH,
+        label: 'INICIAR EXPEDICIÓN',
+        variant: 'primary',
+        fontSize: layout.isVeryShort ? 14 : 16,
+        radius: 9,
+        onClick: () => this.tryStartRun(),
+      });
+      this.container.add([ctaSubtitle, cta]);
+
+      if (this.animateOnNextRebuild) {
+        this.animateOnNextRebuild = false;
+        animateStaggeredEntrance(this, heroCards, 0, 45, 0, 190, 0.97);
+        animateStaggeredEntrance(this, [cta], 60, 0, 0, 190, 0.97);
+      }
+    } else {
+      const upgrades = metaUpgradesData.upgrades;
+      const grid = computeForgeGrid(layout.cardsAreaW, layout.cardsAreaH, upgrades.length);
+      const forgeCards: Phaser.GameObjects.Container[] = [];
+      for (let row = 0; row < grid.rows; row += 1) {
+        const startIdx = row * grid.cols;
+        const itemsInRow = Math.min(grid.cols, upgrades.length - startIdx);
+        const rowW = itemsInRow * grid.cardW + (itemsInRow - 1) * grid.gapX;
+        const rowStartX = cx - rowW / 2 + grid.cardW / 2;
+        const rowY =
+          layout.cardsAreaTop + grid.cardH / 2 + row * (grid.cardH + grid.gapY);
         for (let c = 0; c < itemsInRow; c += 1) {
           const upgrade = upgrades[startIdx + c];
-          const cardX = rowStartX + c * (layout.cardW + layout.gapX);
-          const card = this.createDesktopShopCard(
-            cardX,
-            rowY,
-            layout.cardW,
-            layout.cardH,
-            upgrade,
-          );
-          cardContainers.push(card);
+          const cardX = rowStartX + c * (grid.cardW + grid.gapX);
+          const card =
+            grid.cols === 1
+              ? this.createCompactShopCard(cardX, rowY, grid.cardW, grid.cardH, upgrade)
+              : this.createDesktopShopCard(cardX, rowY, grid.cardW, grid.cardH, upgrade);
+          forgeCards.push(card);
           this.container.add(card);
         }
       }
-    }
 
-    if (this.animateOnNextRebuild) {
-      this.animateOnNextRebuild = false;
-      animateStaggeredEntrance(this, [playButton], 0, 40, 0, 180, 0.96);
-      animateStaggeredEntrance(this, cardContainers, 30, 35, 0, 180, 0.96);
+      const cardsBottom = layout.cardsAreaTop + grid.rows * (grid.cardH + grid.gapY);
+      const hintY = cardsBottom + 8;
+      const ctaTop = layout.ctaY - layout.ctaH / 2;
+      if (hintY + 14 < ctaTop) {
+        const forgeHint = this.add
+          .text(
+            cx,
+            hintY,
+            'La forja y las monedas se conservan entre expediciones',
+            {
+              fontFamily: UI_FONTS.BODY,
+              fontSize: '10px',
+              color: UI_THEME.textMuted,
+              resolution: dpr,
+            },
+          )
+          .setOrigin(0.5, 0);
+        this.container.add(forgeHint);
+      }
+
+      const cta = createCraftedButton(this, {
+        x: cx,
+        y: layout.ctaY,
+        width: layout.ctaW,
+        height: layout.ctaH,
+        label: 'INICIAR EXPEDICIÓN',
+        variant: 'primary',
+        fontSize: layout.isVeryShort ? 14 : 16,
+        radius: 9,
+        onClick: () => this.tryStartRun(),
+      });
+              this.container.add(cta);
+
+      if (this.animateOnNextRebuild) {
+        this.animateOnNextRebuild = false;
+        animateStaggeredEntrance(this, forgeCards, 0, 30, 0, 180, 0.97);
+        animateStaggeredEntrance(this, [cta], 50, 0, 0, 180, 0.97);
+      }
     }
   }
 
-  private createCharacterButton(
+  private setTab(tab: MenuTab): void {
+    if (this.activeTab === tab) {
+      return;
+    }
+    this.activeTab = tab;
+    this.animateOnNextRebuild = true;
+    this.audioSystem?.playCardSelect();
+    this.rebuildLayout();
+  }
+
+  private createTabButton(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    label: string,
+    active: boolean,
+    onClick: () => void,
+    dpr: number,
+  ): Phaser.GameObjects.Container {
+    const container = this.add.container(x, y);
+    const surface = this.add.graphics();
+
+    const paint = (hovered: boolean): void => {
+      drawCraftedSurface(surface, 0, 0, width, height, {
+        fillColor: active ? UI_THEME.gold : hovered ? UI_THEME.activeBg : UI_THEME.raisedBg,
+        strokeColor: active ? UI_THEME.goldHover : UI_THEME.bronze,
+        strokeAlpha: active ? 0.95 : hovered ? 0.6 : 0.32,
+        strokeWidth: 1,
+        radius: 8,
+        topHighlightAlpha: active ? 0.3 : 0.07,
+      });
+    };
+    paint(false);
+
+    const text = this.add
+      .text(0, 0, label, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: width < 140 ? '10px' : '11px',
+        fontStyle: '700',
+        color: active ? UI_THEME.textDark : UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0.5);
+
+    const hit = this.add.zone(0, 0, width, height).setInteractive({ useHandCursor: true });
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => paint(true));
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => paint(false));
+    hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      this.audioSystem?.unlock();
+      onClick();
+    });
+
+    container.add([surface, text, hit]);
+    return container;
+  }
+
+  /**
+   * Full hero card: real tinted hero sprite, big name, playstyle description,
+   * starting weapon with its icon, green/red stat modifiers and the unlock or
+   * coin-purchase condition.
+   */
+  private createHeroCard(
     x: number,
     y: number,
     width: number,
@@ -518,74 +535,296 @@ export class MenuScene extends Phaser.Scene {
     const unlocked = save.isCharacterUnlocked(character.id);
     const selected = save.getSelectedCharacter() === character.id;
     const accent = parseHexColor(character.tintColor);
+    const aura = parseHexColor(character.auraColor);
+    const dpr = getRenderDpr();
+    const compactCard = height < 150;
+
     const container = this.add.container(x, y);
     const surface = this.add.graphics();
-    const dpr = getRenderDpr();
-
     const paint = (hovered: boolean): void => {
       drawCraftedSurface(surface, 0, 0, width, height, {
         fillColor: selected ? UI_THEME.raisedBg : UI_THEME.cardBg,
-        strokeColor: selected ? accent : hovered && unlocked ? UI_THEME.bronze : UI_THEME.textPrimaryNum,
-        strokeAlpha: selected ? 0.9 : hovered && unlocked ? 0.5 : 0.12,
+        strokeColor: selected
+          ? accent
+          : hovered && unlocked
+            ? UI_THEME.bronze
+            : UI_THEME.textPrimaryNum,
+        strokeAlpha: selected ? 0.85 : hovered && unlocked ? 0.5 : 0.12,
         strokeWidth: selected ? 1.6 : 1,
-        radius: 9,
-        topHighlightAlpha: selected ? 0.14 : 0.05,
+        radius: 12,
+        topHighlightAlpha: selected ? 0.12 : 0.05,
       });
-      surface.fillStyle(accent, unlocked ? (selected ? 0.95 : 0.6) : 0.28);
-      surface.fillRoundedRect(-width / 2 + 1, -height / 2 + 8, 3, height - 16, 2);
+      surface.fillStyle(accent, unlocked ? (selected ? 0.95 : 0.62) : 0.22);
+      surface.fillRoundedRect(-width / 2 + 1, -height / 2 + 12, 3, height - 24, 2);
+      if (selected) {
+        surface.lineStyle(1, UI_THEME.gold, 0.5);
+        surface.lineBetween(-width / 2 + 14, height / 2 - 1, width / 2 - 14, height / 2 - 1);
+      }
     };
     paint(false);
 
+    const spriteSize = compactCard ? 48 : Math.min(96, height * 0.42);
+    const spriteX = -width / 2 + 16 + spriteSize / 2;
+    const spriteY = 0;
+
+    const heroAura = this.add
+      .circle(
+        spriteX,
+        spriteY,
+        spriteSize * 0.64,
+        unlocked ? aura : UI_THEME.textMutedNum,
+        unlocked ? 0.14 : 0.06,
+      )
+      .setStrokeStyle(1.5, unlocked ? aura : UI_THEME.textMutedNum, unlocked ? 0.5 : 0.2)
+      .setBlendMode(Phaser.BlendModes.ADD);
+
+    const eraSprite = erasData.eras[0]?.playerSpritePath;
+    const visual = resolveSpriteVisual(
+      this.textures,
+      gameConfig.textures.squareKey,
+      eraSprite ?? gameConfig.player.spritePath,
+    );
+    const heroSprite = this.add
+      .image(spriteX, spriteY, visual.textureKey)
+      .setDisplaySize(spriteSize, spriteSize)
+      .setTint(unlocked ? accent : 0x6f665a);
+
+    const textLeft = spriteX + spriteSize / 2 + 14;
+    const rightEdge = width / 2 - 14;
+    const textWidth = Math.max(90, rightEdge - textLeft);
+    const nameY = -height / 2 + (compactCard ? 14 : 20);
+
     const name = this.add
-      .text(0, unlocked ? -5 : -6, character.name, {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: width < 130 ? '10px' : '11px',
-        fontStyle: selected ? '700' : '600',
-        color: unlocked ? UI_THEME.textPrimary : UI_THEME.textMuted,
-        align: 'center',
-        wordWrap: { width: width - 12 },
+      .text(textLeft, nameY, character.name, {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: compactCard ? '15px' : width >= 240 ? '19px' : '17px',
+        fontStyle: '700',
+        color: unlocked ? UI_THEME.textPrimary : UI_THEME.textSecondary,
+        wordWrap: { width: textWidth },
         resolution: dpr,
       })
-      .setOrigin(0.5);
+      .setOrigin(0, 0);
 
-    const statusLabel = !unlocked
-      ? character.unlock.kind === 'coinsOrEra'
-        ? `${character.unlock.cost ?? 300} monedas`
-        : 'Jefe final / Oleada 3'
-      : selected
-        ? 'SELECCIONADO'
-        : 'Toca para elegir';
-    const status = this.add
-      .text(0, height / 2 - 9, statusLabel, {
+    const descY = nameY + (compactCard ? 18 : 25);
+    const description = this.add
+      .text(textLeft, descY, character.description, {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '8px',
+        fontSize: compactCard ? '10px' : '11px',
+        color: UI_THEME.textMuted,
+        wordWrap: { width: textWidth },
+        lineSpacing: 2,
+        resolution: dpr,
+      })
+      .setOrigin(0, 0);
+
+    // Starting weapon with its real sprite, inside a subtle detail panel.
+    const weapon = weaponsConfig[character.startingWeaponId];
+    const weaponVisual = weapon
+      ? resolveSpriteVisual(this.textures, weapon.textureKey, weapon.spritePath)
+      : undefined;
+    const weaponY = descY + (compactCard ? 26 : 38);
+    const unlockY = height / 2 - (compactCard ? 11 : 16);
+    const hasBuyButton =
+      !unlocked && character.unlock.kind === 'coinsOrEra' && !compactCard;
+    const detailPanel = this.add.graphics();
+    const panelTop = weaponY - 10;
+    const panelHeight = Math.max(20, unlockY - 12 - panelTop);
+    detailPanel.fillStyle(UI_THEME.raisedBg, 0.5);
+    detailPanel.fillRoundedRect(textLeft - 8, panelTop, textWidth + 8, panelHeight, 6);
+    detailPanel.lineStyle(1, UI_THEME.bronze, 0.18);
+    detailPanel.strokeRoundedRect(textLeft - 8, panelTop, textWidth + 8, panelHeight, 6);
+
+    const weaponIcon = this.add
+      .image(textLeft, weaponY, weaponVisual?.textureKey ?? gameConfig.textures.circleKey)
+      .setDisplaySize(15, 15)
+      .setTint(weapon ? parseHexColor(weapon.color) : UI_THEME.gold);
+    const weaponText = this.add
+      .text(textLeft + 14, weaponY, `Arma inicial: ${weapon?.name ?? '—'}`, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: compactCard ? '10px' : '11px',
         fontStyle: '600',
-        color: selected ? character.tintColor : unlocked ? UI_THEME.textSecondary : UI_THEME.bronzeHex,
+        color: UI_THEME.textSecondary,
         resolution: dpr,
       })
-      .setOrigin(0.5);
+      .setOrigin(0, 0.5);
 
-    const hit = this.add.zone(0, 0, width, height).setInteractive({ useHandCursor: unlocked });
+    const children: Phaser.GameObjects.GameObject[] = [
+      surface,
+      detailPanel,
+      heroAura,
+      heroSprite,
+      name,
+      description,
+      weaponIcon,
+      weaponText,
+    ];
+
+    // Stat modifiers as separate green/red chips so both signs read instantly.
+    const modifierEntries = Object.entries(character.modifiers ?? {}).filter(
+      ([, value]) => typeof value === 'number' && value !== 0,
+    );
+    const chipRow = compactCard ? 10 : 13;
+    const chipFont = compactCard ? '9px' : '10px';
+    let chipX = textLeft;
+    let chipY = weaponY + (compactCard ? 15 : 20);
+    const chips: Phaser.GameObjects.Text[] = [];
+    if (modifierEntries.length === 0) {
+      const neutral = this.add
+        .text(chipX, chipY, 'Sin penalizaciones · build libre', {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: chipFont,
+          fontStyle: '600',
+          color: UI_THEME.positiveHex,
+          resolution: dpr,
+        })
+        .setOrigin(0, 0.5);
+      children.push(neutral);
+    } else {
+      for (let i = 0; i < modifierEntries.length; i += 1) {
+        const [key, rawValue] = modifierEntries[i];
+        const value = Number(rawValue);
+        const amount =
+          key === 'pierce'
+            ? `${Math.abs(Math.round(value))}`
+            : `${Math.abs(Math.round(value * 100))}%`;
+        const label = `${value > 0 ? '+' : '−'}${amount} ${MODIFIER_LABELS[key] ?? key}`;
+        const chip = this.add
+          .text(chipX, chipY, label, {
+            fontFamily: UI_FONTS.BODY,
+            fontSize: chipFont,
+            fontStyle: '700',
+            color: value > 0 ? UI_THEME.positiveHex : UI_THEME.negativeHex,
+            resolution: dpr,
+          })
+          .setOrigin(0, 0.5);
+        chips.push(chip);
+        children.push(chip);
+        chipX += chip.width + 8;
+        if (chipX > rightEdge - 40) {
+          chipX = textLeft;
+          chipY += chipRow;
+        }
+      }
+    }
+
+    // If a second chip row would reach the unlock strip, lift the whole set.
+    const maxChipBottom = unlockY - 11;
+    if (chips.length > 0) {
+      const lastChip = chips[chips.length - 1];
+      const overflow = lastChip.y + 6 - maxChipBottom;
+      if (overflow > 0) {
+        for (let i = 0; i < chips.length; i += 1) {
+          chips[i].y -= overflow;
+        }
+      }
+    }
+
+    const statusLabel = selected
+      ? 'SELECCIONADO'
+      : unlocked
+        ? 'DISPONIBLE'
+        : 'BLOQUEADO';
+    const statusColor = selected
+      ? UI_THEME.goldBrightHex
+      : unlocked
+        ? UI_THEME.positiveHex
+        : UI_THEME.bronzeHex;
+    const status = this.add
+      .text(width / 2 - 14, unlockY, statusLabel, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '9px',
+        fontStyle: '700',
+        color: statusColor,
+        resolution: dpr,
+      })
+      .setOrigin(1, 0.5);
+    children.push(status);
+
+    const unlockText =
+      character.unlock.kind === 'default'
+        ? 'Disponible desde el inicio'
+        : character.unlock.kind === 'coinsOrEra'
+          ? unlocked
+            ? 'Desbloqueado · Era Medieval'
+            : compactCard
+              ? `Bloqueado · toca y paga ${character.unlock.cost ?? 300} monedas`
+              : `Bloqueado · ${character.unlock.cost ?? 300} monedas o llega a la Era Medieval`
+          : unlocked
+            ? 'Desbloqueado · logro cumplido'
+            : 'Gana la run final u Oleada 3 de Sobrecarga';
+    const unlock = this.add
+      .text(textLeft, unlockY, unlockText, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: compactCard ? '9px' : '10px',
+        color: unlocked ? UI_THEME.textMuted : UI_THEME.bronzeHex,
+        wordWrap: { width: Math.max(70, textWidth - (hasBuyButton ? 148 : 84)) },
+        resolution: dpr,
+      })
+      .setOrigin(0, 0.5);
+    children.push(unlock);
+
+    let buyButton: Phaser.GameObjects.Container | undefined;
+    if (hasBuyButton) {
+      const cost = character.unlock.cost ?? 300;
+      const canAfford = save.getCoins() >= cost;
+      buyButton = createCraftedButton(this, {
+        x: width / 2 - 14 - 62,
+        y: unlockY,
+        width: 124,
+        height: compactCard ? 22 : 26,
+        label: canAfford ? `Desbloquear · ${cost}` : `${cost} monedas`,
+        variant: canAfford ? 'primary' : 'secondary',
+        fontSize: 10,
+        radius: 6,
+        onClick: () => {
+          this.audioSystem?.unlock();
+          if (
+            this.saveSystem?.unlockCharacterWithCoins(character.id, cost) &&
+            this.saveSystem.setSelectedCharacter(character.id)
+          ) {
+            this.audioSystem?.playLevelUp();
+            this.rebuildLayout();
+          }
+        },
+      });
+    }
+
+    const canBuy = !unlocked && character.unlock.kind === 'coinsOrEra' && !buyButton;
+    const hit = this.add.zone(0, 0, width, height).setInteractive({
+      useHandCursor: unlocked || canBuy,
+    });
     hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => paint(true));
     hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => paint(false));
     hit.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
       this.audioSystem?.unlock();
-      if (save.setSelectedCharacter(character.id)) {
-        this.audioSystem?.playGemPickup();
-        this.rebuildLayout();
+      if (!unlocked) {
+        const cost = character.unlock.kind === 'coinsOrEra' ? character.unlock.cost ?? 300 : 0;
+        if (
+          canBuy &&
+          this.saveSystem?.unlockCharacterWithCoins(character.id, cost) &&
+          this.saveSystem.setSelectedCharacter(character.id)
+        ) {
+          this.audioSystem?.playLevelUp();
+          this.animateOnNextRebuild = false;
+          this.rebuildLayout();
+        }
         return;
       }
-      if (
-        character.unlock.kind === 'coinsOrEra' &&
-        save.unlockCharacterWithCoins(character.id, character.unlock.cost ?? 300) &&
-        save.setSelectedCharacter(character.id)
-      ) {
-        this.audioSystem?.playLevelUp();
+      if (selected) {
+        return;
+      }
+      if (save.setSelectedCharacter(character.id)) {
+        this.audioSystem?.playCardSelect();
+        this.animateOnNextRebuild = false;
         this.rebuildLayout();
       }
     });
+    children.push(hit);
+    if (buyButton) {
+      children.push(buyButton);
+    }
 
-    container.add([surface, name, status, hit]);
+    container.add(children);
     return container;
   }
 
@@ -607,9 +846,9 @@ export class MenuScene extends Phaser.Scene {
     const compactHeight = height < 112;
     const showDescription = height >= 132;
     const showPips = height >= 92;
-    const padX = narrowCard ? 10 : 20;
-    const padY = compactHeight ? 8 : 16;
-    const medallionSize = compactHeight || narrowCard ? 24 : 38;
+    const padX = narrowCard ? 10 : 18;
+    const padY = compactHeight ? 8 : 14;
+    const medallionSize = compactHeight || narrowCard ? 24 : 34;
     const titleFont = narrowCard || compactHeight ? '12px' : width >= 340 ? '16px' : '15px';
     const levelFont = narrowCard || compactHeight ? '11px' : '12px';
 
@@ -695,9 +934,15 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0, 0);
     children.push(bonusText);
 
+    const btnW = width - padX * 2;
+    const btnH = height < 96 ? 24 : height >= 164 ? 36 : 30;
+    const btnBottomMargin = compactHeight ? 8 : 14;
+    const btnY = height / 2 - (btnH / 2 + btnBottomMargin);
+
     if (showDescription) {
+      const descTop = nextY + 20;
       const descText = this.add
-        .text(-width / 2 + padX, nextY + 20, upgrade.description, {
+        .text(-width / 2 + padX, descTop, upgrade.description, {
           fontFamily: UI_FONTS.BODY,
           fontSize: '12px',
           lineSpacing: 3,
@@ -706,13 +951,13 @@ export class MenuScene extends Phaser.Scene {
           resolution: textResolution,
         })
         .setOrigin(0, 0);
-      children.push(descText);
+      // Keep the copy only when it really fits above the action button.
+      if (descText.height <= btnY - btnH / 2 - 6 - descTop) {
+        children.push(descText);
+      } else {
+        descText.destroy();
+      }
     }
-
-    const btnW = width - padX * 2;
-    const btnH = height < 96 ? 24 : height >= 164 ? 36 : 30;
-    const btnBottomMargin = compactHeight ? 8 : 14;
-    const btnY = height / 2 - (btnH / 2 + btnBottomMargin);
     const buyBtn = this.buildShopActionButton(
       0,
       btnY,
@@ -903,6 +1148,7 @@ export class MenuScene extends Phaser.Scene {
             yoyo: true,
             ease: UI_EASE,
           });
+          this.animateOnNextRebuild = false;
           this.rebuildLayout();
         }
       });
@@ -941,13 +1187,94 @@ export class MenuScene extends Phaser.Scene {
     }
     this.gridGraphics.clear();
     const cell = gameConfig.world.gridCellSize;
-    this.gridGraphics.lineStyle(1, 0x2c241b, 0.28);
+    this.gridGraphics.lineStyle(1, 0x2c241b, 0.24);
 
     for (let x = 0; x <= width; x += cell) {
       this.gridGraphics.lineBetween(x, 0, x, height);
     }
     for (let y = 0; y <= height; y += cell) {
       this.gridGraphics.lineBetween(0, y, width, y);
+    }
+  }
+
+  /** Obsidian frame with bronze hairlines and carved gold corner ticks. */
+  private drawOrnamentalFrame(layout: MenuLayoutMetrics): void {
+    const frame = this.chromeGraphics;
+    if (!frame) {
+      return;
+    }
+    frame.clear();
+    const { width, height, margin } = layout;
+    const outerInset = Math.max(6, margin - 8);
+
+    frame.lineStyle(1, UI_THEME.bronzeMuted, 0.55);
+    frame.strokeRoundedRect(
+      outerInset,
+      outerInset,
+      width - outerInset * 2,
+      height - outerInset * 2,
+      14,
+    );
+    frame.lineStyle(1, UI_THEME.gold, 0.16);
+    frame.strokeRoundedRect(
+      outerInset + 5,
+      outerInset + 5,
+      width - (outerInset + 5) * 2,
+      height - (outerInset + 5) * 2,
+      11,
+    );
+
+    const tick = 26;
+    const corner = outerInset + 5;
+    const corners: Array<[number, number, number, number]> = [
+      [corner, corner, 1, 1],
+      [width - corner, corner, -1, 1],
+      [corner, height - corner, 1, -1],
+      [width - corner, height - corner, -1, -1],
+    ];
+    frame.lineStyle(1.4, UI_THEME.bronze, 0.7);
+    for (let i = 0; i < corners.length; i += 1) {
+      const [x, y, sx, sy] = corners[i];
+      frame.lineBetween(x, y, x + tick * sx, y);
+      frame.lineBetween(x, y, x, y + tick * sy);
+    }
+    frame.fillStyle(UI_THEME.gold, 0.75);
+    frame.fillCircle(width / 2, outerInset + 5, 2.4);
+  }
+
+  /** Floating embers/pollen drifting slowly upward, rebuilt only on resize. */
+  private ensureAmbience(width: number, height: number): void {
+    if (this.ambienceWidth === width && this.ambienceHeight === height && this.ambience.length > 0) {
+      return;
+    }
+    this.ambienceWidth = width;
+    this.ambienceHeight = height;
+    for (let i = 0; i < this.ambience.length; i += 1) {
+      this.ambience[i].obj.destroy();
+    }
+    this.ambience = [];
+
+    const tints = [UI_THEME.gold, UI_THEME.bronze, 0xc084fc, 0x8ff5ea];
+    for (let i = 0; i < AMBIENT_EMBER_COUNT; i += 1) {
+      const radius = 1.1 + Math.random() * 1.9;
+      const obj = this.add
+        .circle(
+          Math.random() * width,
+          Math.random() * height,
+          radius,
+          tints[i % tints.length],
+          0.2,
+        )
+        .setDepth(1)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.ambience.push({
+        obj,
+        speedY: 5 + Math.random() * 12,
+        driftRange: 2 + Math.random() * 4,
+        driftPeriodMs: 1600 + Math.random() * 1800,
+        phase: Math.random() * Math.PI * 2,
+        baseAlpha: 0.12 + Math.random() * 0.22,
+      });
     }
   }
 
@@ -999,8 +1326,18 @@ export class MenuScene extends Phaser.Scene {
     this.playKeySpace = undefined;
     this.settingsKeyEsc = undefined;
 
+    for (let i = 0; i < this.ambience.length; i += 1) {
+      this.ambience[i].obj.destroy();
+    }
+    this.ambience = [];
+    this.ambienceWidth = 0;
+    this.ambienceHeight = 0;
+
     this.gridGraphics?.destroy();
     this.gridGraphics = undefined;
+    this.chromeGraphics?.destroy();
+    this.chromeGraphics = undefined;
     this.container?.removeAll(true);
+    this.container = undefined;
   }
 }

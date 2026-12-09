@@ -24,6 +24,7 @@ import {
   computeEndlessWave,
 } from '../src/core/endless';
 import { computeWalkPose, resolveViewportZoomScale } from '../src/core/math';
+import { computeForgeGrid, computeHeroGrid, computeMenuLayout } from '../src/ui/menuLayout';
 import { collectOrbitPropHits, pruneOrbitHits } from '../src/core/orbitHits';
 import {
   ORBIT_FRENZY_SPIN_MULTIPLIER,
@@ -388,6 +389,56 @@ describe('orbital stone motion', () => {
     const innerAngle = computeOrbitSlotAngle(spin, inner[0]);
     expect(outerAngle).toBeGreaterThan(0);
     expect(innerAngle).toBe(-spin);
+  });
+});
+
+describe('main menu layout', () => {
+  it('keeps the tab rail and the CTA inside every viewport', () => {
+    const viewports: Array<[number, number]> = [
+      [320, 568],
+      [390, 844],
+      [768, 1024],
+      [1280, 720],
+      [1920, 1080],
+    ];
+    for (const [width, height] of viewports) {
+      const layout = computeMenuLayout(width, height);
+      expect(layout.tabStartX).toBeGreaterThanOrEqual(4);
+      const railRight =
+        layout.tabStartX +
+        layout.tabW * 2 +
+        layout.tabGap +
+        10 +
+        layout.settingsW;
+      expect(railRight).toBeLessThanOrEqual(width - 4);
+      expect(layout.ctaY + layout.ctaH / 2).toBeLessThanOrEqual(height);
+      expect(layout.cardsAreaH).toBeGreaterThan(0);
+      expect(layout.cardsAreaW).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it('stacks hero cards on phones and uses three tall columns on desktop', () => {
+    const phone = computeHeroGrid(320, 360, 3);
+    expect(phone.cols).toBe(1);
+    expect(phone.cardW).toBe(320);
+    expect(phone.cardH * 3 + phone.gapY * 2).toBeLessThanOrEqual(360);
+
+    const desktop = computeHeroGrid(1100, 420, 3);
+    expect(desktop.cols).toBe(3);
+    expect(desktop.cardW * 3 + desktop.gapX * 2).toBeLessThanOrEqual(1100);
+    expect(desktop.cardH).toBeLessThanOrEqual(420);
+  });
+
+  it('fits the forge grid in the content area', () => {
+    const single = computeForgeGrid(320, 300, 3);
+    expect(single.cols).toBe(1);
+    expect(single.rows).toBe(3);
+    expect(single.cardH * single.rows + single.gapY * (single.rows - 1)).toBeLessThanOrEqual(300);
+
+    const wide = computeForgeGrid(1100, 420, 7);
+    expect(wide.cols).toBe(3);
+    expect(wide.rows).toBe(3);
+    expect(wide.cardW * wide.cols + wide.gapX * (wide.cols - 1)).toBeLessThanOrEqual(1100);
   });
 });
 
