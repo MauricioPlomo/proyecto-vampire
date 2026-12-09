@@ -281,7 +281,7 @@ export class SettingsModal {
       .setOrigin(0, 0.5);
 
     const stateText = this.scene.add
-      .text(190, 0, '', {
+      .text(176, 0, '', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '12px',
         fontStyle: '700',
@@ -292,7 +292,7 @@ export class SettingsModal {
     this.toggleLabels.set(key, stateText);
 
     const toggle = createCraftedButton(this.scene, {
-      x: 190,
+      x: 176,
       y: 0,
       width: 84,
       height: 30,
