@@ -16,7 +16,7 @@ src/
 │                  InputSystem, ObstacleSystem, PickupSystem, SaveSystem, WaveSystem
 └── ui/            DebugPanel, LegendaryCardAura, SettingsModal, UpgradeIcons, menuLayout, theme
 ```
-Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `tests/core.test.ts`, `scripts/build-sprites.mjs`, `.agents/rules/{project-state,git-push}.md`, `.github/workflows/deploy.yml`.
+Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `tests/core.test.ts`, `scripts/build-sprites.mjs`, `scripts/smoke.mjs` (smoke test con Playwright `--no-save`), `.agents/rules/{project-state,git-push}.md`, `.github/workflows/deploy.yml`.
 
 ## Claves de configuración relevantes
 - **`game.json`**: `ultimateCooldownMs:25000`; `camera.{designWidth:1120, designHeight:630, minViewportScale:1.0, maxViewportScale:2.2, normal/event/bossZoom, zoomLerp, levelZoomStart:1, levelZoomEnd:0.82, levelZoomStartLevel:1, levelZoomEndLevel:20, minCombinedZoom:0.75}` → 1.71× en 1920×1080; `player.size:38`; `pools` (enemigos 500, proyectiles 300, FX no usa pool de config); `balance`, `waves`, `xpGems`, `coins`, `chest`, `joystick`, `ui`.
@@ -51,7 +51,8 @@ Raíz: `AGENTS.md`, `CHANGELOG.md`, `PROJECT_STATE.md`, `index.html`, `package.j
 - Suelos 128×128 tileables (`stone`, `medieval`, `future`), 35 entidades/props/armas con alfa real, pipeline `scripts/build-sprites.mjs` (`sharp`). Respaldo geométrico sin 404. Las 3 armas espectáculo usan texturas procedurales nítidas generadas en `BootScene` (`weapon-flint-spear`, `weapon-flame-arrow`, `weapon-micro-missile`) y la viñeta del menú (`menu-vignette`), sin PNG nuevos. `public/assets/ui/menu_bg.png` es opcional: si existe, el menú lo usa como base bajo el velo.
 
 ## Verificación
-- `npm run typecheck` OK · `npm test` **77/77** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK (aviso de chunk >500 kB).
+- `npm run typecheck` OK · `npm test` **79/79** (`tests/core.test.ts`, `vitest.config.ts` limita a `tests/`) · `npm run build` OK (aviso de chunk >500 kB).
+- `node scripts/smoke.mjs <url>` comprueba WebGL, menú, pesos 700 cargados, expedición, subida de nivel y cero errores; deja capturas en `tmp-art/`. Requiere `npm i --no-save playwright` (no es dependencia del proyecto).
 - Deploy automático a GitHub Pages en cada push a `main`.
 
 ## Pendientes

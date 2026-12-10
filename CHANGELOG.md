@@ -2,6 +2,11 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 12:00 — Smoke test reutilizable
+### Añadido
+- `scripts/smoke.mjs`: arranca la página, espera a `window.game`, comprueba WebGL, menú activo, Cinzel 700 y Plus Jakarta Sans 700 cargados, inicia una expedición, cierra el Pacto, abre la subida de nivel y verifica arma inicial a nivel 1, cero errores de página y capturas en `tmp-art/` (`--dpr`, `--width`, `--height`, `--channel`, `--out`). Sale con código 1 si algo falla.
+- Instalación documentada en la cabecera del script (`npm i --no-save playwright`), sin tocar `package.json`.
+
 ## 2026-12-10 11:50 — El destierro de un nivel de arma ya no bloquea el arma
 ### Corregido
 - `isUpgradeEligible` solo ofrecía `current + 1` y `banishUpgrade` retiraba esa carta para el resto de la partida: desterrar el nivel N de un arma la dejaba clavada en N-1 para siempre y, como las fusiones exigen nivel 5, también mataba esa fusión sin avisar.
