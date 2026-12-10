@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
+import { WORLD_DEPTHS } from '../core/constants';
 import type { GameConfig, SpatialEntity } from '../core/types';
 
 /**
@@ -35,7 +36,7 @@ export class Coin implements SpatialEntity {
     );
     this.usesCustomSprite = visual.isCustomSprite;
     this.sprite = scene.add.sprite(0, 0, visual.textureKey);
-    this.sprite.setActive(false).setVisible(false).setDepth(5);
+    this.sprite.setActive(false).setVisible(false).setDepth(WORLD_DEPTHS.coin);
   }
 
   /** Spawns a golden coin pickup at world coordinates. */

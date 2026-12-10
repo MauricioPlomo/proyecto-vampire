@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
+import { WORLD_DEPTHS } from '../core/constants';
 import type { ChestKind, GameConfig, SpatialEntity } from '../core/types';
 
 /**
@@ -25,13 +26,14 @@ export class Chest implements SpatialEntity {
     this.radius = chestConfig.radius;
     this.baseTint = parseHexColor(chestConfig.color);
 
+    // Restrained halo: a thin ring that frames the chest, never a glow blob.
     this.haloRing = scene.add
-      .circle(0, 0, Math.max(22, chestConfig.size * 0.78), this.baseTint, 0.16)
-      .setStrokeStyle(2.5, 0xfef08a, 0.9)
+      .circle(0, 0, Math.max(15, chestConfig.size * 0.6), this.baseTint, 0.08)
+      .setStrokeStyle(1.5, 0xfef08a, 0.62)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setActive(false)
       .setVisible(false)
-      .setDepth(5.8);
+      .setDepth(WORLD_DEPTHS.chestRing);
 
     const visual = resolveSpriteVisual(
       scene.textures,
@@ -40,7 +42,7 @@ export class Chest implements SpatialEntity {
     );
     this.usesCustomSprite = visual.isCustomSprite;
     this.sprite = scene.add.sprite(0, 0, visual.textureKey);
-    this.sprite.setActive(false).setVisible(false).setDepth(6);
+    this.sprite.setActive(false).setVisible(false).setDepth(WORLD_DEPTHS.chest);
   }
 
   public spawn(x: number, y: number, kind: ChestKind = 'gold'): void {
@@ -58,9 +60,9 @@ export class Chest implements SpatialEntity {
     this.haloRing
       .setPosition(x, y)
       .setScale(1)
-      .setAlpha(0.85)
-      .setFillStyle(ringFill, isArcane ? 0.2 : 0.16)
-      .setStrokeStyle(2.5, ringColor, 0.9)
+      .setAlpha(0.8)
+      .setFillStyle(ringFill, isArcane ? 0.1 : 0.08)
+      .setStrokeStyle(1.5, ringColor, 0.62)
       .setActive(true)
       .setVisible(true);
 
@@ -88,8 +90,8 @@ export class Chest implements SpatialEntity {
     this.sprite.setDisplaySize(size, size);
 
     const ringWave = 0.5 + 0.5 * Math.sin(this.pulsePhase * 1.1);
-    this.haloRing.setScale(0.95 + ringWave * 0.35);
-    this.haloRing.setAlpha(0.55 + ringWave * 0.4);
+    this.haloRing.setScale(0.98 + ringWave * 0.14);
+    this.haloRing.setAlpha(0.4 + ringWave * 0.26);
   }
 
   public deactivate(): void {

@@ -19,6 +19,22 @@ export const REGISTRY_KEYS = {
   DEBUG_AUTO_SPAWN: 'debugAutoSpawn',
 } as const;
 
+/**
+ * World render depths: loot stays above the floor/props but strictly below
+ * enemy shadows (4) and the player (9+), so nothing ever floats over a body.
+ */
+export const WORLD_DEPTHS = {
+  obstacle: 1.6,
+  breakableProp: 2.2,
+  xpGem: 2.4,
+  coin: 2.5,
+  worldPickupRing: 2.55,
+  worldPickup: 2.6,
+  chestRing: 2.65,
+  chest: 2.7,
+  groundMarker: 3,
+} as const;
+
 export const GAME_EVENTS = {
   DEBUG_SPAWN_ENEMIES: 'debug-spawn-enemies',
   DEBUG_SPAWN_BOSS: 'debug-spawn-boss',

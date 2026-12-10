@@ -31,8 +31,10 @@ import type { DebugPanel } from '../ui/DebugPanel';
 import { LegendaryCardAura } from '../ui/LegendaryCardAura';
 import {
   createArcanaMedallion,
+  createCataclysmIcon,
   createUpgradeMedallion,
   createWeaponMedallion,
+  paintCataclysmIcon,
   type UpgradeStatIcon,
   type WeaponEmblemId,
 } from '../ui/UpgradeIcons';
@@ -206,6 +208,7 @@ export class UIScene extends Phaser.Scene {
   private ultimateRing?: Phaser.GameObjects.Graphics;
   private ultimateGlow?: Phaser.GameObjects.Arc;
   private ultimateHalo?: Phaser.GameObjects.Arc;
+  private ultimateIcon?: Phaser.GameObjects.Graphics;
   private ultimateStateText?: Phaser.GameObjects.Text;
   private ultimatePulseTween?: Phaser.Tweens.Tween;
   private ultimateGlowTween?: Phaser.Tweens.Tween;
@@ -287,6 +290,7 @@ export class UIScene extends Phaser.Scene {
     this.ultimateRing = undefined;
     this.ultimateGlow = undefined;
     this.ultimateHalo = undefined;
+    this.ultimateIcon = undefined;
     this.ultimateStateText = undefined;
     this.ultimatePulseTween = undefined;
     this.ultimateGlowTween = undefined;
@@ -894,15 +898,13 @@ export class UIScene extends Phaser.Scene {
       .setStrokeStyle(1.5, UI_THEME.bronze, 0.75);
     const ring = this.add.graphics();
 
-    // Bolt/clock emblem keeps the Ulti readable even at a glance.
-    const bolt = this.add
-      .sprite(0, -size * 0.13, gameConfig.textures.boltKey)
-      .setDisplaySize(size * 0.34, size * 0.34)
-      .setTint(0xefc368);
+    // Cataclismo crest: core + eight spikes + double shockwave ring.
+    const iconSize = size * 0.44;
+    const icon = createCataclysmIcon(this, 0, -size * 0.16, iconSize, false, false);
 
     // One centred state line: charge percentage or remaining cooldown seconds.
     const stateText = this.add
-      .text(0, size * 0.11, '0%', {
+      .text(0, size * 0.17, '0%', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '14px',
         fontStyle: '700',
@@ -912,7 +914,7 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     const keyLabel = this.add
-      .text(0, size * 0.3, '[E]', {
+      .text(0, size * 0.32, '[E]', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '9px',
         fontStyle: '700',
@@ -926,12 +928,13 @@ export class UIScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.tryActivateUltimate());
 
-    container.add([glow, halo, backdrop, ring, bolt, stateText, keyLabel, hitZone]);
+    container.add([glow, halo, backdrop, ring, icon, stateText, keyLabel, hitZone]);
 
     this.ultimateButton = container;
     this.ultimateRing = ring;
     this.ultimateGlow = glow;
     this.ultimateHalo = halo;
+    this.ultimateIcon = icon;
     this.ultimateStateText = stateText;
     this.ultimateWasReady = false;
     this.lastUltimateLabelKey = '';
@@ -966,6 +969,14 @@ export class UIScene extends Phaser.Scene {
     if (labelKey !== this.lastUltimateLabelKey) {
       this.lastUltimateLabelKey = labelKey;
       this.drawUltimateRing(percent / 100, ready, cooling);
+      if (this.ultimateIcon) {
+        paintCataclysmIcon(
+          this.ultimateIcon,
+          this.ultimateButtonSize * 0.44,
+          ready,
+          cooling,
+        );
+      }
       this.ultimateStateText?.setText(label);
       this.ultimateStateText?.setColor(
         ready

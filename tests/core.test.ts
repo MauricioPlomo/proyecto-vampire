@@ -8,6 +8,7 @@ import {
   ULTIMATE_MAX_CHARGE,
   computeXpForNextLevel,
 } from '../src/core/GameState';
+import { WORLD_DEPTHS } from '../src/core/constants';
 import { computeRunScore } from '../src/core/records';
 import {
   DEFAULT_OBSTACLE_THEME,
@@ -352,6 +353,27 @@ describe('GameState', () => {
 
     expect(picks).toHaveLength(3);
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+});
+
+describe('world render depths', () => {
+  it('keeps loot above the floor but below enemies and the player', () => {
+    const loot = [
+      WORLD_DEPTHS.xpGem,
+      WORLD_DEPTHS.coin,
+      WORLD_DEPTHS.worldPickupRing,
+      WORLD_DEPTHS.worldPickup,
+      WORLD_DEPTHS.chestRing,
+      WORLD_DEPTHS.chest,
+    ];
+    for (const depth of loot) {
+      expect(depth).toBeGreaterThan(WORLD_DEPTHS.obstacle);
+      // Enemy shadows already start at depth 4, so nothing may reach that layer.
+      expect(depth).toBeLessThan(4);
+    }
+    expect(WORLD_DEPTHS.xpGem).toBeLessThan(WORLD_DEPTHS.coin);
+    expect(WORLD_DEPTHS.worldPickupRing).toBeLessThan(WORLD_DEPTHS.worldPickup);
+    expect(WORLD_DEPTHS.chestRing).toBeLessThan(WORLD_DEPTHS.chest);
   });
 });
 

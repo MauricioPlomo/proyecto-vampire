@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
+import { WORLD_DEPTHS } from '../core/constants';
 import type { BreakablePropConfig, SpatialEntity } from '../core/types';
 
 let nextPropId = 1;
@@ -31,7 +32,7 @@ export class BreakableProp implements SpatialEntity {
     nextPropId += 1;
 
     this.sprite = scene.add.sprite(0, 0, defaultTextureKey);
-    this.sprite.setActive(false).setVisible(false).setDepth(4);
+    this.sprite.setActive(false).setVisible(false).setDepth(WORLD_DEPTHS.breakableProp);
   }
 
   public spawn(x: number, y: number, config: BreakablePropConfig): void {

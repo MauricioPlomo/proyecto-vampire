@@ -2,6 +2,16 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 02:50 — Cresta de Cataclismo y capas de botín
+### Añadido
+- Icono vectorial propio de Cataclismo en el botón de la Ulti: núcleo energético, 8 picos radiales y doble anillo de onda expansiva (dorado/cian al estar lista, apagado durante el enfriamiento), con el estado (`100%` o `24s`) y `[E]` centrados debajo.
+- `WORLD_DEPTHS` en `core/constants` con el orden de capas del mundo y un test que fija que el botín quede sobre el suelo y siempre por debajo de enemigos y jugador.
+
+### Modificado
+- Botón circular de la Ulti sin el rótulo superior recortado ni el trazo horizontal: el icono se redibuja en cada cambio de estado (porcentaje, segundos o recuperación).
+- Gemas, monedas, perks, cofres y rompibles bajan a profundidades 2,2–2,7, por debajo de la sombra enemiga (4) y del jugador (9+), en lugar de mezclarse con ellos.
+- Halos de perks y cofres más pequeños y finos (trazo 1,3–1,5 px, menor alfa y pulso corto) para que muchos objetos en pantalla no saturen la arena.
+
 ## 2026-12-10 02:20 — Enfriamiento de la Ulti y menú cronológico animado
 ### Añadido
 - Enfriamiento obligatorio de 25 s tras cada Cataclismo (`ultimateCooldownMs` en `game.json`): el medallón muestra los segundos restantes en tono apagado y la Ulti no se puede lanzar aunque el medidor esté al 100 %.

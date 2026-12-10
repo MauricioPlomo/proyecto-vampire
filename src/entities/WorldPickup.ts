@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
+import { WORLD_DEPTHS } from '../core/constants';
 import type {
   PickupsDataConfig,
   SpatialEntity,
@@ -31,16 +32,20 @@ export class WorldPickup implements SpatialEntity {
   private pulsePhase = 0;
 
   constructor(scene: Phaser.Scene, defaultTextureKey: string) {
+    // Compact halo that hugs the icon instead of a large saturated ring.
     this.haloRing = scene.add
-      .circle(0, 0, 24, 0xffffff, 0.14)
-      .setStrokeStyle(2.5, 0xffffff, 0.92)
+      .circle(0, 0, 14, 0xffffff, 0.08)
+      .setStrokeStyle(1.3, 0xffffff, 0.6)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setActive(false)
       .setVisible(false)
-      .setDepth(5.4);
+      .setDepth(WORLD_DEPTHS.worldPickupRing);
 
     this.sprite = scene.add.sprite(0, 0, defaultTextureKey);
-    this.sprite.setActive(false).setVisible(false).setDepth(5.5);
+    this.sprite
+      .setActive(false)
+      .setVisible(false)
+      .setDepth(WORLD_DEPTHS.worldPickup);
   }
 
   public spawn(
@@ -64,14 +69,14 @@ export class WorldPickup implements SpatialEntity {
     this.active = true;
 
     const accentColor = parseHexColor(config.color);
-    const ringRadius = Math.max(18, Math.round(this.baseSize * 0.72));
+    const ringRadius = Math.max(12, Math.round(this.baseSize * 0.56));
     this.haloRing
       .setRadius(ringRadius)
-      .setFillStyle(accentColor, 0.16)
-      .setStrokeStyle(2.5, accentColor, 0.94)
+      .setFillStyle(accentColor, 0.07)
+      .setStrokeStyle(1.3, accentColor, 0.62)
       .setPosition(x, y)
       .setScale(1)
-      .setAlpha(0.95)
+      .setAlpha(0.85)
       .setActive(true)
       .setVisible(true);
 
@@ -101,8 +106,8 @@ export class WorldPickup implements SpatialEntity {
     this.sprite.setDisplaySize(this.baseSize * iconPulse, this.baseSize * iconPulse);
 
     const ringWave = 0.5 + 0.5 * Math.sin(this.pulsePhase * 1.15);
-    this.haloRing.setScale(0.96 + ringWave * 0.34);
-    this.haloRing.setAlpha(0.55 + ringWave * 0.42);
+    this.haloRing.setScale(0.98 + ringWave * 0.16);
+    this.haloRing.setAlpha(0.4 + ringWave * 0.28);
   }
 
   public syncSprite(): void {

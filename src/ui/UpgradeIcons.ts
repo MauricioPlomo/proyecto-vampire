@@ -1027,6 +1027,70 @@ function drawOrbitStoneEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void
   }
 }
 
+/**
+ * Cataclismo button icon: a bright energetic core, eight radial impact spikes
+ * and a double shockwave ring. Gold/cyan when castable, muted otherwise.
+ */
+export function createCataclysmIcon(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  size: number,
+  ready: boolean,
+  dimmed = false,
+): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics({ x, y });
+  paintCataclysmIcon(gfx, size, ready, dimmed);
+  return gfx;
+}
+
+/** Repaints the Cataclysm icon in place when the Ulti state changes. */
+export function paintCataclysmIcon(
+  gfx: Phaser.GameObjects.Graphics,
+  size: number,
+  ready: boolean,
+  dimmed = false,
+): void {
+  gfx.clear();
+  const r = size * 0.5;
+  const alpha = dimmed ? 0.34 : ready ? 0.98 : 0.66;
+  const gold = ready ? 0xffe9a8 : 0xc4b083;
+  const cyan = ready ? 0x8ff5ea : 0x7f9aa8;
+  const core = ready ? 0xfff3c4 : dimmed ? 0x8a97a5 : 0xbcd6de;
+
+  // Double shockwave: outer gold wave plus the tighter cyan wave.
+  gfx.lineStyle(Math.max(1.2, r * 0.1), gold, alpha);
+  gfx.strokeCircle(0, 0, r * 0.94);
+  gfx.lineStyle(Math.max(1, r * 0.07), cyan, alpha * 0.85);
+  gfx.strokeCircle(0, 0, r * 0.74);
+
+  // Eight radial spikes, alternating gold and cyan around the core.
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (Math.PI * 2 * i) / 8 - Math.PI / 2;
+    const perp = angle + Math.PI / 2;
+    const innerR = r * 0.24;
+    const outerR = r * (i % 2 === 0 ? 0.62 : 0.54);
+    const halfWidth = r * 0.1;
+    gfx.fillStyle(i % 2 === 0 ? gold : cyan, alpha);
+    gfx.fillTriangle(
+      Math.cos(angle) * innerR + Math.cos(perp) * halfWidth,
+      Math.sin(angle) * innerR + Math.sin(perp) * halfWidth,
+      Math.cos(angle) * innerR - Math.cos(perp) * halfWidth,
+      Math.sin(angle) * innerR - Math.sin(perp) * halfWidth,
+      Math.cos(angle) * outerR,
+      Math.sin(angle) * outerR,
+    );
+  }
+
+  // Glowing energetic core.
+  gfx.fillStyle(core, dimmed ? 0.12 : 0.26);
+  gfx.fillCircle(0, 0, r * 0.44);
+  gfx.fillStyle(core, dimmed ? 0.35 : 0.88);
+  gfx.fillCircle(0, 0, r * 0.25);
+  gfx.fillStyle(0xffffff, dimmed ? 0.3 : 0.95);
+  gfx.fillCircle(0, 0, r * 0.11);
+}
+
 /** Carga de Ulti: a charged core with eight rays. */
 function drawUltimateCoreEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
   gfx.fillStyle(0x3b0764, 1);
