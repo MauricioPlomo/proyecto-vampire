@@ -428,6 +428,8 @@ export interface ActiveBossSnapshot {
 }
 
 export interface GameConfig {
+  /** Mandatory lockout after each Cataclismo cast, in milliseconds. */
+  ultimateCooldownMs: number;
   display: {
     width: number;
     height: number;

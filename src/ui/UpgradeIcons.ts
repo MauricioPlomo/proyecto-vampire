@@ -13,7 +13,11 @@ interface Point2D {
 
 /** Stats that get a vector emblem on the level-up cards (weapons use their sprite). */
 /** Spectacle weapons with a dedicated vector crest on their unlock card. */
-export type WeaponEmblemId = 'flint_spear' | 'arrow_rain' | 'micro_missiles';
+export type WeaponEmblemId =
+  | 'flint_spear'
+  | 'arrow_rain'
+  | 'micro_missiles'
+  | 'orbit_stone';
 
 export type UpgradeStatIcon =
   | 'damage'
@@ -25,6 +29,7 @@ export type UpgradeStatIcon =
   | 'coins'
   | 'pierce'
   | 'projectiles'
+  | 'orbitStones'
   | 'range'
   | 'ultimate';
 
@@ -74,6 +79,9 @@ export function createUpgradeMedallion(
     case 'projectiles':
       drawProjectileFanEmblem(gfx, emblemScale);
       break;
+    case 'orbitStones':
+      drawOrbitStoneEmblem(gfx, emblemScale);
+      break;
     case 'range':
       drawReticleEmblem(gfx, emblemScale);
       break;
@@ -112,6 +120,9 @@ export function createWeaponMedallion(
       break;
     case 'micro_missiles':
       drawMicroMissileEmblem(gfx, emblemScale);
+      break;
+    case 'orbit_stone':
+      drawOrbitStoneEmblem(gfx, emblemScale);
       break;
   }
 
@@ -979,6 +990,41 @@ function drawMicroMissileEmblem(gfx: Phaser.GameObjects.Graphics, s: number): vo
   gfx.fillCircle(-s * 0.34, -s * 0.6, Math.max(1.2, s * 0.08));
   gfx.fillStyle(0x22d3ee, 0.9);
   gfx.fillCircle(s * 0.58, -s * 0.56, Math.max(1.2, s * 0.08));
+}
+
+/** Piedras Orbitales: jagged stone shards circling a glowing core. */
+function drawOrbitStoneEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.lineStyle(1.2, 0x8ff5ea, 0.5);
+  gfx.strokeEllipse(0, 0, s * 2, s * 1.28);
+
+  gfx.fillStyle(0x2b3552, 1);
+  gfx.fillCircle(0, 0, s * 0.5);
+  gfx.lineStyle(1.3, 0xfbbf24, 0.9);
+  gfx.strokeCircle(0, 0, s * 0.5);
+  gfx.fillStyle(0xfde68a, 1);
+  gfx.fillCircle(0, 0, Math.max(1.6, s * 0.2));
+
+  const shards = [
+    { x: s * 0.94, y: 0, r: s * 0.3 },
+    { x: -s * 0.56, y: -s * 0.44, r: s * 0.24 },
+    { x: -s * 0.5, y: s * 0.48, r: s * 0.2 },
+  ];
+  const radii = [1, 0.78, 1.02, 0.82, 1, 0.74];
+  for (let i = 0; i < shards.length; i += 1) {
+    const shard = shards[i];
+    const points: Point2D[] = [];
+    for (let p = 0; p < radii.length; p += 1) {
+      const angle = (Math.PI * 2 * p) / radii.length - Math.PI / 6;
+      points.push({
+        x: shard.x + Math.cos(angle) * shard.r * radii[p],
+        y: shard.y + Math.sin(angle) * shard.r * radii[p],
+      });
+    }
+    gfx.fillStyle(0xcbb79a, 1);
+    gfx.fillPoints(points, true);
+    gfx.lineStyle(1, 0x6f5f49, 0.95);
+    gfx.strokePoints(points, true);
+  }
 }
 
 /** Carga de Ulti: a charged core with eight rays. */

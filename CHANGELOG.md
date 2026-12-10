@@ -2,6 +2,19 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 02:20 — Enfriamiento de la Ulti y menú cronológico animado
+### Añadido
+- Enfriamiento obligatorio de 25 s tras cada Cataclismo (`ultimateCooldownMs` en `game.json`): el medallón muestra los segundos restantes en tono apagado y la Ulti no se puede lanzar aunque el medidor esté al 100 %.
+- Fondo vivo del menú: panorama con las tres bandas de suelo de era desplazándose en paralelo, fundidos suaves entre eras, velo oscuro con viñeta radial, grietas y portales cronológicos; si existe `public/assets/ui/menu_bg.png` se usa como base bajo el mismo velo.
+- Partículas ambientales (brasas volcánicas, polvo dorado y chispas cian) que adoptan la paleta del arquetipo seleccionado en las tarjetas de héroe.
+- Icono vectorial propio de Piedras Orbitales (rocas irregulares alrededor de un núcleo) en el Arsenal Equipado de la pausa y en las cartas de nivel.
+- Tests del enfriamiento (bloqueo con medidor lleno, 18 s tras 7 s y desbloqueo a los 25 s) y de las bajas sin carga: `npm test` pasa a **66/66**.
+
+### Modificado
+- `CombatSystem` marca las bajas causadas directamente por `triggerUltimate` (`skipUltiCharge`) para que no recarguen el medidor de la siguiente.
+- Botón circular de la Ulti rediseñado: sin el rótulo superior recortado, con icono, estado (`100%` o `18s`) y tecla `[E]` centrados y legibles.
+- `GameState` expone `canCastUltimate` y `getUltimateCooldownSeconds`, y descuenta el enfriamiento en `updateBuffs`; `BootScene` genera la viñeta radial del menú y precarga el fondo opcional.
+
 ## 2026-12-10 01:40 — Tres armas espectáculo, una por era
 ### Añadido
 - **Lanza de Sílex** (`flint_spear`, Era de Piedra): nova radial de 8 lanzas a 360° que sube a 10 y 12 con mejoras de proyectiles, 780 px/s, perforación 3, giro hacia su dirección de vuelo y estela de polvo. Es el arma inicial del Berserker Primitivo.

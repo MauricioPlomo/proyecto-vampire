@@ -39,6 +39,12 @@ export const ULTIMATE_CHARGE_PER_BOSS = 6;
 export const ULTIMATE_MAX_CHARGE = 100;
 
 /**
+ * Mandatory lockout after a Cataclismo cast: a full meter alone is never
+ * enough to fire twice in a row, even if a crowd refills it instantly.
+ */
+export const ULTIMATE_COOLDOWN_MS = 25000;
+
+/**
  * Computes XP required to advance from `level` to `level + 1`.
  * Brisk early levels (1-8) so clearing event waves accelerates initial builds,
  * followed by steeper mid/late scaling to prevent premature immortality.
@@ -81,6 +87,9 @@ export class GameState {
   public currentEraName: string;
   public ultimateCharge = 0;
   public readonly ultimateMaxCharge = ULTIMATE_MAX_CHARGE;
+  /** Milliseconds left before the Cataclismo can be cast again. */
+  public ultimateCooldownRemainingMs = 0;
+  public ultimateCooldownDurationMs = ULTIMATE_COOLDOWN_MS;
   public endlessActive = false;
   public endlessWave = 1;
   public endlessElapsedMs = 0;
@@ -190,12 +199,30 @@ export class GameState {
     return this.ultimateCharge >= this.ultimateMaxCharge - 1e-6;
   }
 
-  /** Empties a fully charged Ulti and returns whether it could be cast. */
+  public isUltimateCoolingDown(): boolean {
+    return this.ultimateCooldownRemainingMs > 0;
+  }
+
+  /** A full meter can still be blocked by the post-cast lockout. */
+  public canCastUltimate(): boolean {
+    return this.isUltimateReady() && !this.isUltimateCoolingDown();
+  }
+
+  /** Whole seconds left on the lockout, rounded up for the HUD. */
+  public getUltimateCooldownSeconds(): number {
+    return Math.max(0, Math.ceil(this.ultimateCooldownRemainingMs / 1000));
+  }
+
+  /**
+   * Empties a fully charged Ulti, arms the mandatory cooldown and returns
+   * whether it could be cast (false while the lockout is still running).
+   */
   public consumeUltimate(): boolean {
-    if (!this.isUltimateReady()) {
+    if (!this.canCastUltimate()) {
       return false;
     }
     this.ultimateCharge = 0;
+    this.ultimateCooldownRemainingMs = this.ultimateCooldownDurationMs;
     return true;
   }
 
@@ -325,6 +352,12 @@ export class GameState {
 
   /** Advances active timed buffs (e.g., Frenzy fire rate boost). */
   public updateBuffs(dtMs: number): void {
+    if (this.ultimateCooldownRemainingMs > 0) {
+      this.ultimateCooldownRemainingMs = Math.max(
+        0,
+        this.ultimateCooldownRemainingMs - Math.max(0, dtMs),
+      );
+    }
     if (this.magnetSlowRemainingMs > 0) {
       this.magnetSlowRemainingMs = Math.max(0, this.magnetSlowRemainingMs - dtMs);
     }
@@ -607,6 +640,7 @@ export class GameState {
     this.extraOrbitStones = 0;
     this.bonusPierce = 0;
     this.ultimateCharge = 0;
+    this.ultimateCooldownRemainingMs = 0;
     this.endlessActive = false;
     this.endlessWave = 1;
     this.endlessElapsedMs = 0;

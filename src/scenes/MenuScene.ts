@@ -84,6 +84,13 @@ export class MenuScene extends Phaser.Scene {
   private ambienceWidth = 0;
   private ambienceHeight = 0;
   private ambienceTimeMs = 0;
+  private ambienceAccent = 0;
+  private backgroundLayer?: Phaser.GameObjects.Container;
+  private eraStrips: Phaser.GameObjects.TileSprite[] = [];
+  private backgroundWidth = 0;
+  private backgroundHeight = 0;
+  private portalGlow?: Phaser.GameObjects.Graphics;
+  private backgroundPulse = 0;
   private activeTab: MenuTab = 'heroes';
 
   private saveSystem?: SaveSystem;
@@ -155,12 +162,13 @@ export class MenuScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.onShutdown, this);
   }
 
-  /** Slow ember/pollen drift: cheap, allocation-free and purely decorative. */
+  /** Slow panorama scroll, pulsing portals and ember drift (all allocation-free). */
   public update(_time: number, delta: number): void {
+    const dt = Math.min(delta, 50) / 1000;
+    this.scrollTraversalBackground(dt);
     if (this.ambience.length === 0) {
       return;
     }
-    const dt = Math.min(delta, 50) / 1000;
     this.ambienceTimeMs += Math.min(delta, 50);
     for (let i = 0; i < this.ambience.length; i += 1) {
       const ember = this.ambience[i];
@@ -187,6 +195,7 @@ export class MenuScene extends Phaser.Scene {
     const layout = computeMenuLayout(width, height);
     const cx = width / 2;
 
+    this.buildTraversalBackground(width, height);
     this.drawBackgroundGrid(width, height);
     this.drawOrnamentalFrame(layout);
     this.ensureAmbience(width, height);
@@ -1286,6 +1295,185 @@ export class MenuScene extends Phaser.Scene {
     return `Actual +${Math.round(currentTotal)}${suffix} (+${Math.round(step)}${suffix}/nv)`;
   }
 
+  /**
+   * Living chronological panorama behind the UI: one slowly scrolling era
+   * floor band per era, soft fades at every seam, a dark veil plus a radial
+   * vignette for contrast, and subtle time cracks/portals. The optional
+   * `menu_bg.png` sits underneath as a base plate when present.
+   */
+  private buildTraversalBackground(width: number, height: number): void {
+    if (
+      this.backgroundLayer &&
+      this.backgroundWidth === width &&
+      this.backgroundHeight === height
+    ) {
+      return;
+    }
+    this.backgroundWidth = width;
+    this.backgroundHeight = height;
+    this.backgroundLayer?.destroy(true);
+    this.eraStrips = [];
+    this.portalGlow = undefined;
+
+    const layer = this.add.container(0, 0).setDepth(-4);
+    this.backgroundLayer = layer;
+    const veilColor = 0x07060c;
+    const eras = erasData.eras;
+
+    const base = resolveSpriteVisual(
+      this.textures,
+      gameConfig.textures.squareKey,
+      'public/assets/ui/menu_bg.png',
+    );
+    if (base.isCustomSprite) {
+      const image = this.add.image(width / 2, height / 2, base.textureKey);
+      const cover = Math.max(width / Math.max(1, image.width), height / Math.max(1, image.height));
+      image.setScale(cover).setAlpha(0.55);
+      layer.add(image);
+    }
+
+    const bandCount = Math.max(1, eras.length);
+    const bandH = height / bandCount;
+    for (let i = 0; i < bandCount; i += 1) {
+      const era = eras[i];
+      const centerY = bandH * i + bandH / 2;
+      const floor = resolveSpriteVisual(
+        this.textures,
+        gameConfig.textures.squareKey,
+        era.floorSpritePath ?? `public/assets/floors/${era.id}.png`,
+      );
+      if (floor.isCustomSprite) {
+        const strip = this.add
+          .tileSprite(width / 2, centerY, width, bandH + 2, floor.textureKey)
+          .setAlpha(0.6);
+        strip.tileScaleX = 1.5;
+        strip.tileScaleY = 1.5;
+        layer.add(strip);
+        this.eraStrips.push(strip);
+      } else {
+        layer.add(
+          this.add.rectangle(
+            width / 2,
+            centerY,
+            width,
+            bandH + 2,
+            parseHexColor(era.backgroundColor ?? '#12141f'),
+            0.55,
+          ),
+        );
+      }
+    }
+
+    // Soft chronological crossfade at each seam and at the screen edges.
+    const fade = this.add.graphics();
+    const fadeH = bandH * 0.5;
+    for (let i = 1; i < bandCount; i += 1) {
+      const y = bandH * i;
+      fade.fillGradientStyle(veilColor, veilColor, veilColor, veilColor, 0, 0, 0.9, 0.9);
+      fade.fillRect(0, y - fadeH, width, fadeH);
+      fade.fillGradientStyle(veilColor, veilColor, veilColor, veilColor, 0.9, 0.9, 0, 0);
+      fade.fillRect(0, y, width, fadeH);
+    }
+    fade.fillGradientStyle(veilColor, veilColor, veilColor, veilColor, 0.88, 0.88, 0, 0);
+    fade.fillRect(0, 0, width, height * 0.16);
+    fade.fillGradientStyle(veilColor, veilColor, veilColor, veilColor, 0, 0, 0.92, 0.92);
+    fade.fillRect(0, height * 0.84, width, height * 0.16);
+    layer.add(fade);
+
+    layer.add(this.add.rectangle(width / 2, height / 2, width, height, veilColor, 0.6));
+    if (this.textures.exists('menu-vignette')) {
+      layer.add(
+        this.add
+          .image(width / 2, height / 2, 'menu-vignette')
+          .setDisplaySize(width, height)
+          .setAlpha(0.95),
+      );
+    }
+
+    layer.add(this.createTimeCracks(width, height, eras.length));
+    const portal = this.add.graphics();
+    this.drawChronologicalPortals(portal, width, height);
+    layer.add(portal);
+    this.portalGlow = portal;
+    this.backgroundPulse = 0.8;
+  }
+
+  /** Static, low-alpha hairline cracks that hint at fractured time. */
+  private createTimeCracks(
+    width: number,
+    height: number,
+    eraCount: number,
+  ): Phaser.GameObjects.Graphics {
+    const gfx = this.add.graphics();
+    gfx.lineStyle(1, 0x8ff5ea, 0.1);
+    for (let i = 0; i < eraCount; i += 1) {
+      const y = (height / (eraCount + 1)) * (i + 1);
+      const startX = width * (i === 1 ? 0.06 : 0.62);
+      const segments = 7;
+      let x = startX;
+      let pointY = y - 26;
+      for (let s = 0; s < segments; s += 1) {
+        const nextX = x + (width * 0.05 + ((i * 7 + s * 13) % 17)) / 2;
+        const nextY = pointY + (s % 2 === 0 ? 18 : 9);
+        gfx.lineBetween(x, pointY, nextX, nextY);
+        x = nextX;
+        pointY = nextY;
+      }
+    }
+    gfx.lineStyle(1, UI_THEME.gold, 0.07);
+    gfx.lineBetween(width * 0.32, 0, width * 0.36, height);
+    gfx.lineBetween(width * 0.7, 0, width * 0.66, height);
+    return gfx;
+  }
+
+  /** Two faint era rings behind the title area, pulsing with the selection. */
+  private drawChronologicalPortals(
+    gfx: Phaser.GameObjects.Graphics,
+    width: number,
+    height: number,
+  ): void {
+    const cx = width / 2;
+    const cy = height * 0.46;
+    const radius = Math.min(width, height) * 0.42;
+    gfx.lineStyle(1.4, 0x8ff5ea, 0.16);
+    gfx.strokeEllipse(cx, cy, radius * 1.9, radius * 0.94);
+    gfx.lineStyle(1, UI_THEME.gold, 0.13);
+    gfx.strokeEllipse(cx, cy, radius * 2.25, radius * 1.12);
+    gfx.lineStyle(1, 0xc084fc, 0.12);
+    gfx.strokeEllipse(cx, cy, radius * 1.25, radius * 0.62);
+  }
+
+  /** Parallel, era-paced scroll plus a slow portal shimmer and selection pulse. */
+  private scrollTraversalBackground(dt: number): void {
+    for (let i = 0; i < this.eraStrips.length; i += 1) {
+      const strip = this.eraStrips[i];
+      strip.tilePositionX += (7 + i * 6) * dt;
+      strip.tilePositionY += (i % 2 === 0 ? -2 : 3) * dt;
+    }
+    if (this.backgroundPulse > 0) {
+      this.backgroundPulse = Math.max(0, this.backgroundPulse - dt * 0.7);
+    }
+    if (this.portalGlow) {
+      const shimmer = 0.5 + 0.5 * Math.sin(this.ambienceTimeMs / 1500);
+      this.portalGlow.setAlpha(0.55 + shimmer * 0.25 + this.backgroundPulse * 0.35);
+    }
+  }
+
+  /** Ambient palette biased by the selected archetype (embers, dust or sparks). */
+  private getAmbientMood(): { accent: number; tints: number[]; lift: number } {
+    const selected = charactersData.find(
+      (entry) => entry.id === this.saveSystem?.getSelectedCharacter(),
+    );
+    const accent = parseHexColor(selected?.auraColor ?? charactersData[0].auraColor ?? '#fbbf24');
+    if (selected?.id === 'primitive_berserker') {
+      return { accent, tints: [0xf97316, 0xdc2626, 0xfbbf24], lift: 1.25 };
+    }
+    if (selected?.id === 'technomancer') {
+      return { accent, tints: [0x22d3ee, 0x67e8f9, 0xa855f7], lift: 0.8 };
+    }
+    return { accent, tints: [0xfbbf24, 0xf5e6c8, 0x8ff5ea], lift: 1 };
+  }
+
   private drawBackgroundGrid(width: number, height: number): void {
     if (!this.gridGraphics) {
       return;
@@ -1347,19 +1535,33 @@ export class MenuScene extends Phaser.Scene {
     frame.fillCircle(width / 2, outerInset + 5, 2.4);
   }
 
-  /** Floating embers/pollen drifting slowly upward, rebuilt only on resize. */
+  /**
+   * Floating embers/pollen drifting upward. Rebuilt on resize or when the
+   * selected archetype changes, so the ambience visibly answers the choice.
+   */
   private ensureAmbience(width: number, height: number): void {
-    if (this.ambienceWidth === width && this.ambienceHeight === height && this.ambience.length > 0) {
+    const mood = this.getAmbientMood();
+    const accentChanged = this.ambienceAccent !== mood.accent;
+    if (
+      !accentChanged &&
+      this.ambienceWidth === width &&
+      this.ambienceHeight === height &&
+      this.ambience.length > 0
+    ) {
       return;
     }
+    this.ambienceAccent = mood.accent;
     this.ambienceWidth = width;
     this.ambienceHeight = height;
+    if (accentChanged) {
+      this.backgroundPulse = Math.max(this.backgroundPulse, 0.9);
+    }
     for (let i = 0; i < this.ambience.length; i += 1) {
       this.ambience[i].obj.destroy();
     }
     this.ambience = [];
 
-    const tints = [UI_THEME.gold, UI_THEME.bronze, 0xc084fc, 0x8ff5ea];
+    const tints = mood.tints;
     for (let i = 0; i < AMBIENT_EMBER_COUNT; i += 1) {
       const radius = 1.1 + Math.random() * 1.9;
       const obj = this.add
@@ -1374,7 +1576,7 @@ export class MenuScene extends Phaser.Scene {
         .setBlendMode(Phaser.BlendModes.ADD);
       this.ambience.push({
         obj,
-        speedY: 5 + Math.random() * 12,
+        speedY: (5 + Math.random() * 12) * mood.lift,
         driftRange: 2 + Math.random() * 4,
         driftPeriodMs: 1600 + Math.random() * 1800,
         phase: Math.random() * Math.PI * 2,
@@ -1437,6 +1639,15 @@ export class MenuScene extends Phaser.Scene {
     this.ambience = [];
     this.ambienceWidth = 0;
     this.ambienceHeight = 0;
+    this.ambienceAccent = 0;
+
+    this.backgroundLayer?.destroy(true);
+    this.backgroundLayer = undefined;
+    this.eraStrips = [];
+    this.portalGlow = undefined;
+    this.backgroundWidth = 0;
+    this.backgroundHeight = 0;
+    this.backgroundPulse = 0;
 
     this.gridGraphics?.destroy();
     this.gridGraphics = undefined;

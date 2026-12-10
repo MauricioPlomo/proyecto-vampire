@@ -46,6 +46,8 @@ export class BootScene extends Phaser.Scene {
     enqueueSprite(gameConfig.xpGems.spritePath);
     enqueueSprite(gameConfig.coins.spritePath);
     enqueueSprite(gameConfig.chest.spritePath);
+    // Optional hand-painted menu backdrop; the menu falls back to era floors.
+    enqueueSprite('public/assets/ui/menu_bg.png');
 
     for (const era of erasData.eras) {
       enqueueSprite(era.floorSpritePath ?? `public/assets/floors/${era.id}.png`);
@@ -287,6 +289,30 @@ export class BootScene extends Phaser.Scene {
 
     this.generateProjectileTextures();
     this.generateSpectacleWeaponTextures();
+    this.generateMenuVignetteTexture();
+  }
+
+  /**
+   * Radial darkness for the main menu: one stretched sprite instead of dozens
+   * of stacked circles, so the panorama keeps a readable vignette for free.
+   */
+  private generateMenuVignetteTexture(): void {
+    const key = 'menu-vignette';
+    if (this.textures.exists(key)) {
+      return;
+    }
+    const canvasTexture = this.textures.createCanvas(key, 512, 512);
+    const ctx = canvasTexture?.getContext();
+    if (!canvasTexture || !ctx) {
+      return;
+    }
+    const gradient = ctx.createRadialGradient(256, 256, 70, 256, 300, 300);
+    gradient.addColorStop(0, 'rgba(7, 6, 12, 0)');
+    gradient.addColorStop(0.55, 'rgba(7, 6, 12, 0.42)');
+    gradient.addColorStop(1, 'rgba(7, 6, 12, 0.94)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 512, 512);
+    canvasTexture.refresh();
   }
 
   /**

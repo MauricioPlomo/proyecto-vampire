@@ -224,6 +224,7 @@ export class GameScene extends Phaser.Scene {
       );
       this.registry.set(REGISTRY_KEYS.GAME_STATE, this.gameState);
     }
+    this.gameState.ultimateCooldownDurationMs = gameConfig.ultimateCooldownMs;
 
     const existingAudio = this.registry.get(REGISTRY_KEYS.AUDIO_SYSTEM) as
       | AudioSystem

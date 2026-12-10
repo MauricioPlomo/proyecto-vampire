@@ -69,10 +69,11 @@ const EVENT_SUBTITLES: Record<RandomEventKind, string> = {
 };
 
 /** Map from card stat to the vector emblem drawn inside the level-up medallion. */
-const SPECTACLE_WEAPON_EMBLEMS: Partial<Record<string, WeaponEmblemId>> = {
+const WEAPON_VECTOR_EMBLEMS: Partial<Record<string, WeaponEmblemId>> = {
   flint_spear: 'flint_spear',
   arrow_rain: 'arrow_rain',
   micro_missiles: 'micro_missiles',
+  orbit_stone: 'orbit_stone',
 };
 
 const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>> = {
@@ -85,7 +86,7 @@ const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>
   coins: 'coins',
   pierce: 'pierce',
   extraProjectile: 'projectiles',
-  extraOrbitStone: 'projectiles',
+  extraOrbitStone: 'orbitStones',
 };
 
 interface ModalKeys {
@@ -205,13 +206,12 @@ export class UIScene extends Phaser.Scene {
   private ultimateRing?: Phaser.GameObjects.Graphics;
   private ultimateGlow?: Phaser.GameObjects.Arc;
   private ultimateHalo?: Phaser.GameObjects.Arc;
-  private ultimateCaption?: Phaser.GameObjects.Text;
-  private ultimatePercentText?: Phaser.GameObjects.Text;
+  private ultimateStateText?: Phaser.GameObjects.Text;
   private ultimatePulseTween?: Phaser.Tweens.Tween;
   private ultimateGlowTween?: Phaser.Tweens.Tween;
   private ultimateTutorial?: Phaser.GameObjects.Container;
   private ultimateWasReady = false;
-  private lastUltimatePercent = -1;
+  private lastUltimateLabelKey = '';
   private readonly ultimateButtonSize = 74;
 
   private damageVignetteContainer?: Phaser.GameObjects.Container;
@@ -287,13 +287,12 @@ export class UIScene extends Phaser.Scene {
     this.ultimateRing = undefined;
     this.ultimateGlow = undefined;
     this.ultimateHalo = undefined;
-    this.ultimateCaption = undefined;
-    this.ultimatePercentText = undefined;
+    this.ultimateStateText = undefined;
     this.ultimatePulseTween = undefined;
     this.ultimateGlowTween = undefined;
     this.ultimateTutorial = undefined;
     this.ultimateWasReady = false;
-    this.lastUltimatePercent = -1;
+    this.lastUltimateLabelKey = '';
     this.settingsModal = undefined;
     this.showFps = true;
   }
@@ -895,34 +894,25 @@ export class UIScene extends Phaser.Scene {
       .setStrokeStyle(1.5, UI_THEME.bronze, 0.75);
     const ring = this.add.graphics();
 
-    const caption = this.add
-      .text(0, -size * 0.33, 'CATACLISMO', {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: '8px',
-        fontStyle: '700',
-        color: UI_THEME.textMuted,
-        resolution: dpr,
-      })
-      .setOrigin(0.5);
-
     // Bolt/clock emblem keeps the Ulti readable even at a glance.
     const bolt = this.add
-      .sprite(0, -size * 0.02, gameConfig.textures.boltKey)
-      .setDisplaySize(size * 0.3, size * 0.3)
+      .sprite(0, -size * 0.13, gameConfig.textures.boltKey)
+      .setDisplaySize(size * 0.34, size * 0.34)
       .setTint(0xefc368);
 
-    const percent = this.add
-      .text(0, size * 0.2, '0%', {
+    // One centred state line: charge percentage or remaining cooldown seconds.
+    const stateText = this.add
+      .text(0, size * 0.11, '0%', {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '10px',
-        fontStyle: '600',
+        fontSize: '14px',
+        fontStyle: '700',
         color: UI_THEME.textSecondary,
         resolution: dpr,
       })
       .setOrigin(0.5);
 
     const keyLabel = this.add
-      .text(0, size * 0.35, '[E]', {
+      .text(0, size * 0.3, '[E]', {
         fontFamily: UI_FONTS.BODY,
         fontSize: '9px',
         fontStyle: '700',
@@ -936,16 +926,15 @@ export class UIScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.tryActivateUltimate());
 
-    container.add([glow, halo, backdrop, ring, caption, bolt, percent, keyLabel, hitZone]);
+    container.add([glow, halo, backdrop, ring, bolt, stateText, keyLabel, hitZone]);
 
     this.ultimateButton = container;
     this.ultimateRing = ring;
     this.ultimateGlow = glow;
     this.ultimateHalo = halo;
-    this.ultimateCaption = caption;
-    this.ultimatePercentText = percent;
+    this.ultimateStateText = stateText;
     this.ultimateWasReady = false;
-    this.lastUltimatePercent = -1;
+    this.lastUltimateLabelKey = '';
   }
 
   /**
@@ -965,20 +954,29 @@ export class UIScene extends Phaser.Scene {
     }
 
     const percent = Math.round((state.ultimateCharge / state.ultimateMaxCharge) * 100);
-    const ready = state.isUltimateReady();
+    const cooldownSeconds = state.getUltimateCooldownSeconds();
+    const cooling = cooldownSeconds > 0;
+    const ready = state.canCastUltimate();
     this.ultimateButton.setVisible(!this.isPlayerDying && this.activeModal === 'none');
 
-    if (percent !== this.lastUltimatePercent) {
-      this.lastUltimatePercent = percent;
-      this.drawUltimateRing(percent / 100, ready);
-      this.ultimatePercentText?.setText(`${percent}%`);
-      this.ultimatePercentText?.setColor(
-        ready ? UI_THEME.goldBrightHex : UI_THEME.textSecondary,
+    // The label must refresh every second while the lockout runs, not only
+    // when the charge percentage changes.
+    const label = cooling ? `${cooldownSeconds}s` : `${percent}%`;
+    const labelKey = `${label}:${ready}`;
+    if (labelKey !== this.lastUltimateLabelKey) {
+      this.lastUltimateLabelKey = labelKey;
+      this.drawUltimateRing(percent / 100, ready, cooling);
+      this.ultimateStateText?.setText(label);
+      this.ultimateStateText?.setColor(
+        ready
+          ? UI_THEME.goldBrightHex
+          : cooling
+            ? UI_THEME.textMuted
+            : UI_THEME.textSecondary,
       );
-      this.ultimateCaption?.setColor(ready ? UI_THEME.goldBrightHex : UI_THEME.textMuted);
       this.ultimateGlow?.setFillStyle(
         ready ? UI_THEME.gold : UI_THEME.verdigris,
-        ready ? 0.32 : 0.1,
+        ready ? 0.32 : cooling ? 0.05 : 0.1,
       );
     }
 
@@ -1090,7 +1088,7 @@ export class UIScene extends Phaser.Scene {
     this.ultimateTutorial = undefined;
   }
 
-  private drawUltimateRing(ratio: number, ready: boolean): void {
+  private drawUltimateRing(ratio: number, ready: boolean, dimmed = false): void {
     const ring = this.ultimateRing;
     if (!ring) {
       return;
@@ -1102,7 +1100,7 @@ export class UIScene extends Phaser.Scene {
     if (ratio <= 0) {
       return;
     }
-    ring.lineStyle(5, ready ? 0xffe9a8 : 0x8ff5ea, 0.95);
+    ring.lineStyle(5, ready ? 0xffe9a8 : 0x8ff5ea, dimmed ? 0.35 : 0.95);
     ring.beginPath();
     const start = -Math.PI / 2;
     ring.arc(0, 0, radius, start, start + Math.PI * 2 * Math.min(1, ratio), false);
@@ -1113,7 +1111,7 @@ export class UIScene extends Phaser.Scene {
     if (this.isPlayerDying || this.activeModal !== 'none') {
       return;
     }
-    if (!this.getGameState()?.isUltimateReady()) {
+    if (!this.getGameState()?.canCastUltimate()) {
       return;
     }
     this.game.events.emit(GAME_EVENTS.ULTIMATE_REQUESTED);
@@ -1123,7 +1121,7 @@ export class UIScene extends Phaser.Scene {
     this.stopUltimateReadyFx();
     this.hideUltimateTutorial(true);
     this.ultimateWasReady = false;
-    this.lastUltimatePercent = -1;
+    this.lastUltimateLabelKey = '';
     if (!this.ultimateButton) {
       return;
     }
@@ -1326,18 +1324,22 @@ export class UIScene extends Phaser.Scene {
         ? resolveSpriteVisual(this.textures, cfg.textureKey, cfg.spritePath)
         : undefined;
       const isFusion = fusionsData.some((fusion) => fusion.weaponId === id);
+      const vectorEmblem = WEAPON_VECTOR_EMBLEMS[id];
       return {
         label: cfg?.name ?? id,
         value: isFusion ? 'Fusión' : '',
         valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textMuted,
-        iconKey: visual?.textureKey ?? gameConfig.textures.circleKey,
-        // Keep real weapon sprites untouched; fallbacks get the weapon colour.
+        // Vector crests replace the generic fallback diamond entirely.
+        iconKey: vectorEmblem
+          ? undefined
+          : (visual?.textureKey ?? gameConfig.textures.circleKey),
         iconTint:
           visual?.isCustomSprite || cfg?.keepTextureColor
             ? 0xffffff
             : cfg
               ? parseHexColor(cfg.color)
               : UI_THEME.gold,
+        weaponEmblem: vectorEmblem,
       };
     });
 
@@ -1348,6 +1350,7 @@ export class UIScene extends Phaser.Scene {
       iconKey?: string;
       iconTint?: number;
       emblem?: UpgradeStatIcon;
+      weaponEmblem?: WeaponEmblemId;
       arcana?: ArcanaEffectId;
     };
     type PauseBlockDef = {
@@ -1531,6 +1534,7 @@ export class UIScene extends Phaser.Scene {
       iconKey?: string;
       iconTint?: number;
       emblem?: UpgradeStatIcon;
+      weaponEmblem?: WeaponEmblemId;
       arcana?: ArcanaEffectId;
     }>,
     dpr: number,
@@ -1607,6 +1611,17 @@ export class UIScene extends Phaser.Scene {
           accent,
         );
         container.add(emblem);
+        labelX += iconSize + 6;
+      } else if (row.weaponEmblem) {
+        const medallion = createWeaponMedallion(
+          this,
+          labelX + iconSize / 2,
+          iconY,
+          iconSize,
+          row.weaponEmblem,
+          accent,
+        );
+        container.add(medallion);
         labelX += iconSize + 6;
       } else if (row.arcana) {
         const medallion = createArcanaMedallion(
@@ -2011,7 +2026,7 @@ export class UIScene extends Phaser.Scene {
     accentColor: number,
   ): Phaser.GameObjects.GameObject[] {
     if (upgrade.stat === 'unlockWeapon' && upgrade.weaponId) {
-      const emblem = SPECTACLE_WEAPON_EMBLEMS[upgrade.weaponId];
+      const emblem = WEAPON_VECTOR_EMBLEMS[upgrade.weaponId];
       if (emblem) {
         return [createWeaponMedallion(this, 0, y, size, emblem, accentColor)];
       }
@@ -3398,7 +3413,7 @@ export class UIScene extends Phaser.Scene {
     this.ultimateButton?.setPosition(ultimateCenter.x, ultimateCenter.y);
     if (this.ultimateTutorial) {
       this.hideUltimateTutorial(false);
-      if (this.getGameState()?.isUltimateReady()) {
+      if (this.getGameState()?.canCastUltimate()) {
         this.showUltimateTutorial();
       }
     }

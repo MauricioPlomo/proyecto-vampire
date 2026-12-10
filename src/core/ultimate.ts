@@ -26,3 +26,19 @@ export function computeUltimateDamage(
 export function computeUltimateKnockback(isBoss: boolean): number {
   return isBoss ? ULTIMATE_BOSS_KNOCKBACK : 1150;
 }
+
+/**
+ * Ulti charge granted by a kill. Kills scored directly by the Cataclismo pass
+ * `skipUltiCharge = true`, so one crowd wipe can never refill its own meter.
+ */
+export function computeUltimateKillCharge(
+  perKill: number,
+  perBoss: number,
+  isBoss: boolean,
+  skipUltiCharge: boolean,
+): number {
+  if (skipUltiCharge) {
+    return 0;
+  }
+  return Math.max(0, isBoss ? perBoss : perKill);
+}

@@ -22,7 +22,11 @@ import {
   computeOrbitStoneCount,
 } from '../core/orbitMotion';
 import { ENEMY_PROJECTILE_VISUALS } from '../core/projectileStyles';
-import { computeUltimateDamage, computeUltimateKnockback } from '../core/ultimate';
+import {
+  computeUltimateDamage,
+  computeUltimateKillCharge,
+  computeUltimateKnockback,
+} from '../core/ultimate';
 import { computeNovaSpearCount, findDensestCluster } from '../core/weaponMath';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
@@ -147,6 +151,8 @@ export class CombatSystem {
   private readonly nearbyBuffer: Enemy[] = [];
   private readonly nearbyPropBuffer: BreakableProp[] = [];
   private readonly splashBuffer: Enemy[] = [];
+  /** Enemies last hit by the Cataclismo: their deaths grant no Ulti charge. */
+  private readonly ultimateKillGuard = new Set<number>();
   private readonly rainCandidates: { x: number; y: number }[] = [];
   private readonly pendingMissiles: PendingMissile[] = [];
   private readonly pendingRains: PendingRain[] = [];
@@ -210,6 +216,7 @@ export class CombatSystem {
     const radius = Math.max(camera.worldView.width, camera.worldView.height) * 0.62;
     const flatDamage = 620 * this.gameState.getDamageMultiplier();
     const color = 0x8ff5ea;
+    this.ultimateKillGuard.clear();
 
     this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
     for (let i = 0; i < this.nearbyBuffer.length; i += 1) {
@@ -226,6 +233,7 @@ export class CombatSystem {
         dir.x,
         dir.y,
         computeUltimateKnockback(enemy.isBoss),
+        true,
       );
     }
 
@@ -267,6 +275,7 @@ export class CombatSystem {
     this.nearbyBuffer.length = 0;
     this.nearbyPropBuffer.length = 0;
     this.splashBuffer.length = 0;
+    this.ultimateKillGuard.clear();
     this.rainCandidates.length = 0;
     this.pendingMissiles.length = 0;
     this.pendingRains.length = 0;
@@ -1576,9 +1585,16 @@ export class CombatSystem {
     dirX: number,
     dirY: number,
     knockback: number,
+    skipUltiCharge = false,
   ): void {
     if (!enemy.active || rawDamage <= 0) {
       return;
+    }
+    // Any later, non-Ulti hit clears the flag so normal kills still charge.
+    if (skipUltiCharge) {
+      this.ultimateKillGuard.add(enemy.id);
+    } else {
+      this.ultimateKillGuard.delete(enemy.id);
     }
     const damage = Math.max(1, Math.round(rawDamage));
     const wasActive = enemy.active;
@@ -1831,14 +1847,24 @@ export class CombatSystem {
       const enemy = activeEnemies[i];
       if (!enemy.active) {
         this.bossStates.delete(enemy.id);
+        const skipUltiCharge = this.ultimateKillGuard.delete(enemy.id);
         this.gameState.addKill();
-        this.gameState.addUltimateCharge(
-          enemy.isBoss ? ULTIMATE_CHARGE_PER_BOSS : ULTIMATE_CHARGE_PER_KILL,
+        const charge = computeUltimateKillCharge(
+          ULTIMATE_CHARGE_PER_KILL,
+          ULTIMATE_CHARGE_PER_BOSS,
+          enemy.isBoss,
+          skipUltiCharge,
         );
+        if (charge > 0) {
+          this.gameState.addUltimateCharge(charge);
+        }
         this.onEnemyKilled(enemy);
         this.enemyPool.releaseAt(i);
       }
     }
+    // The attribution only matters for the deaths resolved right after a cast,
+    // so survivors never keep stale entries in the set.
+    this.ultimateKillGuard.clear();
   }
 
   private sweepBrokenProps(): void {

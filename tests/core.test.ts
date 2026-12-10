@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   GameState,
+  ULTIMATE_CHARGE_PER_BOSS,
   ULTIMATE_CHARGE_PER_GEM,
   ULTIMATE_CHARGE_PER_KILL,
+  ULTIMATE_COOLDOWN_MS,
   ULTIMATE_MAX_CHARGE,
   computeXpForNextLevel,
 } from '../src/core/GameState';
@@ -35,7 +37,11 @@ import {
   computeOrbitSpinMultiplier,
   computeOrbitStoneCount,
 } from '../src/core/orbitMotion';
-import { ULTIMATE_BOSS_MAX_HP_RATIO, computeUltimateDamage } from '../src/core/ultimate';
+import {
+  ULTIMATE_BOSS_MAX_HP_RATIO,
+  computeUltimateDamage,
+  computeUltimateKillCharge,
+} from '../src/core/ultimate';
 import {
   getActiveEnemyCap,
   getAvailableSpawnSlots,
@@ -209,7 +215,69 @@ describe('GameState', () => {
     expect(state.consumeUltimate()).toBe(false);
   });
 
-  it('clears the ultimate charge when a new run resets the state', () => {
+  it('enforces the 25 s Cataclismo cooldown even with a full meter', () => {
+    const state = new GameState(100);
+    expect(gameConfig.ultimateCooldownMs).toBe(25000);
+    expect(state.ultimateCooldownDurationMs).toBe(ULTIMATE_COOLDOWN_MS);
+
+    state.addUltimateCharge(ULTIMATE_MAX_CHARGE);
+    expect(state.canCastUltimate()).toBe(true);
+    expect(state.consumeUltimate()).toBe(true);
+    expect(state.ultimateCooldownRemainingMs).toBe(ULTIMATE_COOLDOWN_MS);
+    expect(state.getUltimateCooldownSeconds()).toBe(25);
+
+    // A crowd wipe refills the meter instantly, but the lockout still blocks it.
+    state.addUltimateCharge(ULTIMATE_MAX_CHARGE);
+    expect(state.isUltimateReady()).toBe(true);
+    expect(state.canCastUltimate()).toBe(false);
+    expect(state.consumeUltimate()).toBe(false);
+
+    state.updateBuffs(7000);
+    expect(state.getUltimateCooldownSeconds()).toBe(18);
+    expect(state.canCastUltimate()).toBe(false);
+
+    state.updateBuffs(18000);
+    expect(state.ultimateCooldownRemainingMs).toBe(0);
+    expect(state.canCastUltimate()).toBe(true);
+    expect(state.consumeUltimate()).toBe(true);
+  });
+
+  it('grants no Ulti charge for kills scored by the Cataclismo itself', () => {
+    expect(
+      computeUltimateKillCharge(
+        ULTIMATE_CHARGE_PER_KILL,
+        ULTIMATE_CHARGE_PER_BOSS,
+        false,
+        true,
+      ),
+    ).toBe(0);
+    expect(
+      computeUltimateKillCharge(
+        ULTIMATE_CHARGE_PER_KILL,
+        ULTIMATE_CHARGE_PER_BOSS,
+        true,
+        true,
+      ),
+    ).toBe(0);
+    expect(
+      computeUltimateKillCharge(
+        ULTIMATE_CHARGE_PER_KILL,
+        ULTIMATE_CHARGE_PER_BOSS,
+        false,
+        false,
+      ),
+    ).toBe(ULTIMATE_CHARGE_PER_KILL);
+    expect(
+      computeUltimateKillCharge(
+        ULTIMATE_CHARGE_PER_KILL,
+        ULTIMATE_CHARGE_PER_BOSS,
+        true,
+        false,
+      ),
+    ).toBe(ULTIMATE_CHARGE_PER_BOSS);
+  });
+
+  it('clears the ultimate charge (and cooldown) when a new run resets the state', () => {
     const state = new GameState(100);
     state.addUltimateCharge(60);
     state.addUltimateCharge(100);
