@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { gameConfig } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS } from '../core/constants';
+import type { GameState } from '../core/GameState';
 import type { EraStatusSnapshot } from '../systems/EraSystem';
 import { getRenderDpr } from './theme';
 
@@ -13,6 +14,19 @@ interface ActionBtnConfig {
   bgColor: string;
   hoverBgColor: string;
   onClick: () => void;
+}
+
+/** Formats a run time in milliseconds as `m:ss`, or an em dash when unset. */
+function formatRunTime(ms?: number): string {
+  if (ms === undefined || !Number.isFinite(ms)) {
+    return '—';
+  }
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+function sampleTelemetryText(): string {
+  return `Nv5 — · Nv10 — · Nv15 —\nMonedas 0 · 0:00 de partida`;
 }
 
 /**
@@ -29,6 +43,8 @@ export class DebugPanel {
   private godModeButton?: Phaser.GameObjects.Text;
   private autoSpawnButton?: Phaser.GameObjects.Text;
   private fastErasButton?: Phaser.GameObjects.Text;
+  /** DEV-only telemetry readout: milestone level times and run coins. */
+  private telemetryText?: Phaser.GameObjects.Text;
 
   private readonly panelWidth = 304;
   private panelHeight = 0;
@@ -117,6 +133,15 @@ export class DebugPanel {
         this.autoSpawnButton,
         autoSpawn ? 'Spawn Enemigos [ON]' : 'Spawn Enemigos [OFF]',
         autoSpawn,
+      );
+    }
+
+    const state = this.scene.registry.get(REGISTRY_KEYS.GAME_STATE) as GameState | undefined;
+    if (this.telemetryText && state) {
+      const stamps = state.levelTimestampsMs;
+      this.telemetryText.setText(
+        `Nv5 ${formatRunTime(stamps[5])} · Nv10 ${formatRunTime(stamps[10])} · Nv15 ${formatRunTime(stamps[15])}\n` +
+          `Monedas ${Math.round(state.coinsEarned)} · ${formatRunTime(state.elapsedTimeMs)} de partida`,
       );
     }
 
@@ -335,6 +360,18 @@ export class DebugPanel {
     addAction('Limpiar Enemigos', '#e2e8f0', '#334155', '#475569', () =>
       this.scene.game.events.emit(GAME_EVENTS.DEBUG_CLEAR_ENEMIES),
     );
+
+    y += 4;
+    addHeader('TELEMETRÍA');
+    this.telemetryText = this.scene.add.text(pad, y, sampleTelemetryText(), {
+      fontFamily: 'monospace',
+      fontSize: '11px',
+      color: '#cbd5e1',
+      lineSpacing: 4,
+      resolution: getRenderDpr(),
+    });
+    items.push(this.telemetryText);
+    y += 32;
 
     this.panelHeight = y + pad;
 

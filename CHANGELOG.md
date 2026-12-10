@@ -2,6 +2,12 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 12:10 — Telemetría de partida en la pestaña DEV
+### Añadido
+- Bloque `TELEMETRÍA` en `DebugPanel` (solo DEV): tiempo de partida hasta los niveles 5, 10 y 15 (`m:ss` o `—` si no se alcanzó) y monedas ganadas con el reloj actual de la expedición.
+- `GameState.levelTimestampsMs`: `consumeLevelUp` anota el `elapsedTimeMs` de cada nivel; se reinicia con la partida. Sin cambios de balance.
+- Test del registro de tiempos y de su reinicio: `npm test` pasa a **80/80**.
+
 ## 2026-12-10 12:00 — Smoke test reutilizable
 ### Añadido
 - `scripts/smoke.mjs`: arranca la página, espera a `window.game`, comprueba WebGL, menú activo, Cinzel 700 y Plus Jakarta Sans 700 cargados, inicia una expedición, cierra el Pacto, abre la subida de nivel y verifica arma inicial a nivel 1, cero errores de página y capturas en `tmp-art/` (`--dpr`, `--width`, `--height`, `--channel`, `--out`). Sale con código 1 si algo falla.

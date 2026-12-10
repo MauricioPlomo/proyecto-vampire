@@ -481,6 +481,26 @@ describe('weapon levels', () => {
   });
 });
 
+describe('level-up telemetry', () => {
+  it('records the run time of each level and clears it on reset', () => {
+    const state = new GameState(100);
+    state.elapsedTimeMs = 12345;
+    state.addXp(state.xpToNextLevel);
+    expect(state.levelTimestampsMs[2]).toBeUndefined();
+
+    expect(state.consumeLevelUp()).toBe(true);
+    expect(state.levelTimestampsMs[2]).toBe(12345);
+
+    state.elapsedTimeMs = 90000;
+    state.addXp(state.xpToNextLevel);
+    state.consumeLevelUp();
+    expect(state.levelTimestampsMs[3]).toBe(90000);
+
+    state.reset();
+    expect(state.levelTimestampsMs).toEqual({});
+  });
+});
+
 describe('level-up economy', () => {
   it('starts each run without actions and keeps the Forge counters', () => {
     const state = new GameState(100);

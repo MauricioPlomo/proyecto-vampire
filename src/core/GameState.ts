@@ -91,6 +91,8 @@ export class GameState {
   public weaponFireRateMultipliers: Record<string, number> = {};
   public unlockedEras: Set<string>;
   public elapsedTimeMs: number;
+  /** DEV telemetry only: run time (ms) at which each level was reached. */
+  public levelTimestampsMs: Record<number, number> = {};
   public currentEraIndex: number;
   public currentEraName: string;
   public ultimateCharge = 0;
@@ -165,6 +167,7 @@ export class GameState {
     this.weaponLevels = { [initialWeaponId]: 1 };
     this.unlockedEras = new Set<string>([initialEraId]);
     this.elapsedTimeMs = 0;
+    this.levelTimestampsMs = {};
     this.currentEraIndex = 0;
     this.currentEraName = initialEraName;
     this.applyCharacter(character);
@@ -366,6 +369,7 @@ export class GameState {
     this.xp -= this.xpToNextLevel;
     this.level += 1;
     this.xpToNextLevel = computeXpForNextLevel(this.level);
+    this.levelTimestampsMs[this.level] = this.elapsedTimeMs;
     return true;
   }
 
@@ -805,6 +809,7 @@ export class GameState {
     this.unlockedWeapons = [this.initialWeaponId];
     this.unlockedEras = new Set<string>([this.initialEraId]);
     this.elapsedTimeMs = 0;
+    this.levelTimestampsMs = {};
     this.currentEraIndex = 0;
     this.currentEraName = this.initialEraName;
     this.applyCharacter(character);
