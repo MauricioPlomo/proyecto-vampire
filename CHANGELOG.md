@@ -2,6 +2,11 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 18:41 — Héroe sin hombreras procedurales
+### Modificado
+- `Player`: se eliminan `drawPauldrons`, el `Graphics` de hombreras con su seguimiento por frame y el campo `classAccent`, de modo que el héroe se ve limpio en las tres eras (incluida la Era de Piedra) y solo conserva el arma inicial en la mano.
+- `characters.json` no cambia: `classEmblem` y `tintColor` siguen alimentando el emblema del menú y el borde del héroe.
+
 ## 2026-12-10 18:35 — Audio potente, guías de fusión, Ulti eléctrica y móvil sin solapes
 ### Añadido
 - `AudioSystem`: `masterGain` sube de 0,24 a **0,72** y la cadena pasa por un `DynamicsCompressorNode` (`threshold -8`, `knee 12`, `ratio 4`) antes de `ctx.destination`, para que música y efectos suenen altos sin recortar en altavoces de móvil.

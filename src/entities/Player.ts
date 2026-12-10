@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual, weaponsConfig } from '../config';
 import { computeIdlePose, computeWalkPose, stepPosition } from '../core/math';
-import type { CharacterClassEmblem, CharacterConfig, GameConfig, Vec2 } from '../core/types';
+import type { CharacterConfig, GameConfig, Vec2 } from '../core/types';
 
 /**
  * Player entity moved exclusively with custom vector math (no Phaser physics).
@@ -58,9 +58,7 @@ export class Player {
   private transforming = false;
   private characterTint: number | null = null;
   private readonly character?: CharacterConfig;
-  private pauldrons?: Phaser.GameObjects.Graphics;
   private heldWeapon?: Phaser.GameObjects.Image;
-  private classAccent = 0x8ff5ea;
 
   constructor(
     scene: Phaser.Scene,
@@ -314,7 +312,6 @@ export class Player {
     this.invulnerabilityRemainingMs = 0;
     this.hitFlashRemainingMs = 0;
     this.sprite.setAlpha(1).setTintFill(this.hitFlashTint);
-    this.pauldrons?.setVisible(false);
     this.heldWeapon?.setVisible(false);
     this.frenzyAura.setVisible(false);
     this.frenzyBarBg.setVisible(false);
@@ -328,7 +325,6 @@ export class Player {
     this.outline.setVisible(false);
     this.rim.setVisible(false);
     this.shadow.setVisible(false);
-    this.pauldrons?.setVisible(false);
     this.heldWeapon?.setVisible(false);
     this.hpBarBg.setVisible(false);
     this.hpBarFill.setVisible(false);
@@ -497,23 +493,18 @@ export class Player {
    */
   public applyCharacterStyle(tint: number): void {
     this.characterTint = tint;
-    this.classAccent = tint;
     this.rim.setTintFill(tint).setAlpha(0.55);
-    this.drawPauldrons(this.character?.classEmblem ?? 'chrono');
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
       this.applyBodyTint();
     }
   }
 
-  /** Builds the archetype pauldrons and the weapon carried in hand. */
+  /** Builds the weapon carried in hand. */
   private buildClassIdentity(): void {
     const character = this.character;
     if (!character) {
       return;
     }
-    this.classAccent = parseHexColor(character.tintColor);
-    this.pauldrons = this.sprite.scene.add.graphics().setDepth(9.9);
-    this.drawPauldrons(character.classEmblem ?? 'chrono');
 
     const weapon = weaponsConfig[character.startingWeaponId];
     if (!weapon) {
@@ -535,70 +526,9 @@ export class Player {
     this.updateClassVisuals();
   }
 
-  /** Per-class shoulder silhouette: chrono plates, flint tusks or tech pads. */
-  private drawPauldrons(emblem: CharacterClassEmblem): void {
-    const g = this.pauldrons;
-    if (!g) {
-      return;
-    }
-    const s = this.spriteSize;
-    const shoulderY = -s * 0.3;
-    g.clear();
-
-    if (emblem === 'berserker') {
-      for (const side of [-1, 1]) {
-        const px = side * s * 0.28;
-        const tusk = [
-          { x: px - s * 0.15, y: shoulderY + s * 0.17 },
-          { x: px + side * s * 0.23, y: shoulderY - s * 0.1 },
-          { x: px + s * 0.02, y: shoulderY - s * 0.21 },
-        ];
-        g.fillStyle(0x7c2d12, 0.96);
-        g.fillTriangle(tusk[0].x, tusk[0].y, tusk[1].x, tusk[1].y, tusk[2].x, tusk[2].y);
-        g.lineStyle(1.4, 0xfb923c, 0.95);
-        g.strokeTriangle(tusk[0].x, tusk[0].y, tusk[1].x, tusk[1].y, tusk[2].x, tusk[2].y);
-        g.fillStyle(0xfdba74, 0.9);
-        g.fillCircle(px + side * s * 0.06, shoulderY + s * 0.02, Math.max(1.2, s * 0.045));
-      }
-      return;
-    }
-
-    if (emblem === 'techno') {
-      for (const side of [-1, 1]) {
-        const px = side * s * 0.27;
-        const padX = px - s * 0.16;
-        const padY = shoulderY - s * 0.11;
-        g.fillStyle(0x1e1b4b, 0.96);
-        g.fillRoundedRect(padX, padY, s * 0.32, s * 0.22, s * 0.07);
-        g.lineStyle(1.4, this.classAccent, 0.95);
-        g.strokeRoundedRect(padX, padY, s * 0.32, s * 0.22, s * 0.07);
-        g.fillStyle(0x22d3ee, 0.95);
-        g.fillRect(px - s * 0.05, shoulderY - s * 0.02, s * 0.1, s * 0.045);
-      }
-      return;
-    }
-
-    for (const side of [-1, 1]) {
-      const px = side * s * 0.27;
-      const plate = [
-        { x: px - side * s * 0.17, y: shoulderY + s * 0.11 },
-        { x: px - side * s * 0.11, y: shoulderY - s * 0.12 },
-        { x: px + side * s * 0.17, y: shoulderY - s * 0.06 },
-        { x: px + side * s * 0.13, y: shoulderY + s * 0.14 },
-      ];
-      g.fillStyle(0x0f3b44, 0.95);
-      g.fillPoints(plate, true);
-      g.lineStyle(1.4, this.classAccent, 0.95);
-      g.strokePoints(plate, true);
-      g.fillStyle(0xdba646, 0.9);
-      g.fillCircle(px, shoulderY + s * 0.02, Math.max(1.2, s * 0.035));
-    }
-  }
-
-  /** Keeps pauldrons and held weapon glued to the animated hero. */
+  /** Keeps the held weapon glued to the animated hero. */
   private updateClassVisuals(): void {
     const y = this.y + this.bobOffsetY;
-    this.pauldrons?.setPosition(this.x, y).setScale(this.facing, 1);
     this.heldWeapon
       ?.setPosition(
         this.x + this.facing * this.spriteSize * 0.3,
@@ -633,7 +563,6 @@ export class Player {
     this.frenzyAura.destroy();
     this.frenzyBarBg.destroy();
     this.frenzyBarFill.destroy();
-    this.pauldrons?.destroy();
     this.heldWeapon?.destroy();
   }
 }
