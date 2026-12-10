@@ -343,7 +343,7 @@ export class CombatSystem {
         } else if (enemy.archetype === 'charger') {
           this.stepChargerAi(enemy, dtSeconds, dtMs, player, dx, dy, distSq, slowMult);
         } else {
-          this.stepChaserSteering(enemy, dtSeconds, player, dx, dy, distSq, slowMult);
+          this.stepChaserSteering(enemy, dtSeconds, dtMs, player, dx, dy, distSq, slowMult);
         }
       }
 
@@ -366,6 +366,7 @@ export class CombatSystem {
   private stepChaserSteering(
     enemy: Enemy,
     dtSeconds: number,
+    dtMs: number,
     player: Player,
     dx: number,
     dy: number,
@@ -375,7 +376,32 @@ export class CombatSystem {
     let steerX = dx;
     let steerY = dy;
 
-    if (enemy.chaseMode === 'intercept' && distSq > 140 * 140) {
+    if (enemy.chaseMode === 'zigzag') {
+      // Rotate the steering vector with a slow sine: lateral slalom with no
+      // allocation, no sqrt and no per-frame object churn.
+      enemy.zigzagPhaseMs += dtMs;
+      const wobble = Math.sin(enemy.zigzagPhaseMs * 0.0042) * 0.85;
+      steerX = dx - dy * wobble;
+      steerY = dy + dx * wobble;
+    } else if (enemy.chaseMode === 'explorer') {
+      enemy.explorerTimerMs -= dtMs;
+      if (enemy.explorerTimerMs <= 0) {
+        if (enemy.explorerPhase === 'retreat') {
+          enemy.explorerPhase = 'chase';
+          enemy.explorerTimerMs = 2200;
+        } else {
+          enemy.explorerPhase = 'retreat';
+          enemy.explorerTimerMs = 1400;
+        }
+      }
+      if (enemy.explorerPhase === 'retreat') {
+        steerX = -dx;
+        steerY = -dy;
+        speedMult *= 0.8;
+      } else {
+        speedMult *= 1.35;
+      }
+    } else if (enemy.chaseMode === 'intercept' && distSq > 140 * 140) {
       steerX = player.x + player.vx * 0.55 - enemy.x;
       steerY = player.y + player.vy * 0.55 - enemy.y;
     } else if (enemy.chaseMode === 'flank_left' && distSq > 165 * 165) {

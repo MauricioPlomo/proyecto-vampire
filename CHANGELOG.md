@@ -2,6 +2,15 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 13:00 — Perseguidores nuevos y tono de bajas en racha
+### Añadido
+- Dos variantes de perseguidor: `zigzag`, que serpentea lateralmente girando el vector de dirección con un seno lento, y `explorer`, que retrocede durante ~1 s y después embiste a 1,35× de velocidad, alternando 2,2 s de persecución y 1,4 s de retirada.
+- `AudioSystem.playKill`: el tono asciende con las bajas encadenadas dentro de 0,85 s (hasta seis pasos, con techo de 720 Hz) y vuelve al tono base al dejar de matar.
+
+### Modificado
+- `rollChaseMode` reparte seis modos entre los chasers: 30 % directo, 16 % intercepto, 12 % + 12 % flanqueo, 16 % zigzag y 14 % explorador.
+- El zigzag acumula fase y usa `approxOctagonalDistance`; el explorador solo alterna un temporizador. Sin asignaciones ni `Math.sqrt` en el bucle caliente y sin cambios de stats ni balance.
+
 ## 2026-12-10 12:10 — Recambio, salto y destierro con economía de Forja
 ### Añadido
 - Tres contadores por partida en `GameState`: `rerollsRemaining`, `skipsRemaining` y `banishesRemaining`, más `banishedUpgradeIds` para retirar cartas del pool el resto de la expedición; todos se reinician con `reset()`.

@@ -12,7 +12,13 @@ const ENEMY_VISUAL_SCALE = 1.18;
 const MINI_BOSS_SCALE = 1.35;
 const HIT_SQUASH_MS = 110;
 
-export type ChaseMode = 'direct' | 'intercept' | 'flank_left' | 'flank_right';
+export type ChaseMode =
+  | 'direct'
+  | 'intercept'
+  | 'flank_left'
+  | 'flank_right'
+  | 'zigzag'
+  | 'explorer';
 export type EnemyAiPhase = 'chase' | 'telegraph' | 'dashing' | 'cooldown';
 
 /**
@@ -44,6 +50,11 @@ export class Enemy implements SpatialEntity {
   public coinValueOverride: number | null = null;
 
   public chaseMode: ChaseMode = 'direct';
+  /** Zigzag lateral wobble clock, advanced only on the hot steering path. */
+  public zigzagPhaseMs = 0;
+  /** Explorer alternates backing away and charging in; no allocation per frame. */
+  public explorerPhase: 'retreat' | 'chase' = 'retreat';
+  public explorerTimerMs = 0;
   public aiPhase: EnemyAiPhase = 'chase';
   public aiTimerMs = 0;
   public actionCooldownMs = 0;
@@ -155,6 +166,9 @@ export class Enemy implements SpatialEntity {
     this.dashDirY = 0;
     this.telegraphing = false;
     this.chaseMode = this.rollChaseMode(this.archetype);
+    this.zigzagPhaseMs = Math.random() * 1400;
+    this.explorerPhase = 'retreat';
+    this.explorerTimerMs = 1000 + Math.random() * 600;
 
     const visual = resolveSpriteVisual(
       this.sprite.scene.textures,
@@ -486,6 +500,9 @@ export class Enemy implements SpatialEntity {
     this.aiPhase = 'chase';
     this.aiTimerMs = 0;
     this.actionCooldownMs = 0;
+    this.zigzagPhaseMs = 0;
+    this.explorerPhase = 'retreat';
+    this.explorerTimerMs = 0;
     this.contactDamage = 0;
     this.xpValue = 1;
     this.coinDropChanceOverride = null;
@@ -536,9 +553,14 @@ export class Enemy implements SpatialEntity {
     if (archetype !== 'chaser') {
       return 'direct';
     }
+    // Six movement flavours: two straight, two flanking, one wobbling and one
+    // that backs off before committing to the charge.
     const r = Math.random();
-    if (r < 0.45) return 'direct';
-    if (r < 0.7) return 'intercept';
-    return r < 0.85 ? 'flank_left' : 'flank_right';
+    if (r < 0.3) return 'direct';
+    if (r < 0.46) return 'intercept';
+    if (r < 0.58) return 'flank_left';
+    if (r < 0.7) return 'flank_right';
+    if (r < 0.86) return 'zigzag';
+    return 'explorer';
   }
 }

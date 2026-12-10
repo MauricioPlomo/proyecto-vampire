@@ -38,6 +38,8 @@ export class AudioSystem {
   private lastCoinTime = -1;
   private lastPropBreakTime = -1;
   private lastKillTime = -1;
+  /** Fast-kill streak feeding the rising kill pitch; resets by time window. */
+  private killStreak = 0;
   private lastCardSelectTime = -1;
   private lastSpearTime = -1;
   private lastArrowRainTime = -1;
@@ -205,7 +207,11 @@ export class AudioSystem {
     this.triggerNoiseBurst(ctx, 2600, 1100, 0.9, 0.03, 0.05, now);
   }
 
-  /** Satisfying kill pop with a tiny rising sparkle (the dopamine hit). */
+  /**
+   * Satisfying kill pop. Consecutive kills inside 0.85 s climb in pitch up to
+   * six steps, then the streak restarts, so a crowd wipe reads as a rising run
+   * without turning into a wall of high tones.
+   */
   public playKill(): void {
     const ctx = this.readyContext();
     if (!ctx) return;
@@ -214,11 +220,15 @@ export class AudioSystem {
     if (now - this.lastKillTime < 0.03) {
       return;
     }
+    const gap = now - this.lastKillTime;
+    this.killStreak = gap <= 0.85 ? Math.min(this.killStreak + 1, 6) : 0;
     this.lastKillTime = now;
 
-    this.triggerNoiseBurst(ctx, 2400, 650, 1.1, 0.055, 0.11, now);
-    this.triggerTone(ctx, 'triangle', 300, 150, 0.06, 0.15, now);
-    this.triggerTone(ctx, 'sine', 880, 1400, 0.07, 0.07, now + 0.02);
+    const pitch = Math.min(720, Math.round(300 * Math.pow(1.09, this.killStreak)));
+    const sparkle = Math.round(Math.min(1800, 880 * Math.pow(1.035, this.killStreak)));
+    this.triggerNoiseBurst(ctx, 2400 + this.killStreak * 120, 650, 1.1, 0.055, 0.11, now);
+    this.triggerTone(ctx, 'triangle', pitch, Math.round(pitch * 0.5), 0.06, 0.15, now);
+    this.triggerTone(ctx, 'sine', sparkle, 1400, 0.07, 0.07, now + 0.02);
   }
 
   /** Electric crackle for chain-lightning jumps and orbital shard hits. */
