@@ -280,8 +280,7 @@ export class Player {
       this.hitFlashRemainingMs -= dtMs;
       if (this.hitFlashRemainingMs <= 0) {
         this.hitFlashRemainingMs = 0;
-        this.sprite.clearTint();
-        this.sprite.setTint(this.characterTint ?? this.baseTint);
+        this.applyBodyTint();
       }
     }
   }
@@ -475,16 +474,26 @@ export class Player {
     this.lastDisplayWidth = this.spriteSize;
     this.lastDisplayHeight = this.spriteSize;
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
-      this.sprite.clearTint();
-      this.sprite.setTint(this.characterTint ?? this.baseTint);
+      this.applyBodyTint();
     }
     return changed;
   }
 
   /**
-   * Tints the hero and its silhouette rim with the archetype colour. The old
-   * coloured aura circle is gone: the hero now reads clean on any floor and
-   * only Frenzy, shields and cinematics draw effects around the body.
+   * Restores the body colours. A preloaded hero sprite keeps its original
+   * palette: the archetype colour only drives the rim and the shoulder plates,
+   * never a full-body wash. The geometric fallback is the only tinted body.
+   */
+  private applyBodyTint(): void {
+    this.sprite.clearTint();
+    if (!this.usesCustomSprite) {
+      this.sprite.setTint(this.characterTint ?? this.baseTint);
+    }
+  }
+
+  /**
+   * Applies the archetype accent to the silhouette and plates. The sprite body
+   * is left untinted so the hero's natural colours stay clean on any floor.
    */
   public applyCharacterStyle(tint: number): void {
     this.characterTint = tint;
@@ -492,8 +501,7 @@ export class Player {
     this.rim.setTintFill(tint).setAlpha(0.55);
     this.drawPauldrons(this.character?.classEmblem ?? 'chrono');
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
-      this.sprite.clearTint();
-      this.sprite.setTint(tint);
+      this.applyBodyTint();
     }
   }
 

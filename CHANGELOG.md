@@ -2,6 +2,23 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 18:35 — Audio potente, guías de fusión, Ulti eléctrica y móvil sin solapes
+### Añadido
+- `AudioSystem`: `masterGain` sube de 0,24 a **0,72** y la cadena pasa por un `DynamicsCompressorNode` (`threshold -8`, `knee 12`, `ratio 4`) antes de `ctx.destination`, para que música y efectos suenen altos sin recortar en altavoces de móvil.
+- Guía de evolución en las cartas de Subida de Nivel y Cofre: icono de la pareja y `Combina con: <arma>` si falta el ingrediente, o `¡FUSIÓN LISTA! → <arma evolucionada>` en dorado/cian cuando ya se posee. En cartas compactas la pista va en la fila inferior y en las minúsculas se integra en la descripción.
+- Receta compacta `+ pareja → fusión` junto a cada arma base del Arsenal de la pausa, en verde si la fusión está lista y en gris si falta la pareja.
+- Rayos cian aditivos alrededor del medallón del Cataclismo mientras la Ulti está lista: arcos quebrados sobre el borde, descargas radiales y halo azul pulsante, redibujados a ~14 Hz (sin coste por frame).
+- `playUltiReady` suma un barrido eléctrico ascendente antes del arpegio cristalino y se limita a un disparo cada 0,6 s.
+- Test de layout del menú: el título siempre queda bajo la fila de monedas/silencio y las tarjetas nunca invaden el carril de `Héroe: ...`.
+
+### Modificado
+- `Player`: el sprite conserva sus colores naturales; el color del arquetipo solo tiñe el borde y las hombreras (el cuerpo ya no lleva `setTint`).
+- Panel de pausa en móvil: crece a 560 px de alto, la fila de Pacto se apila (nombre en su propia línea) y los valores usan el ancho que deja la etiqueta, así un nombre largo nunca se solapa.
+- En bloques de media pantalla se reduce la tipografía y se ocultan los iconos de fila cuando no caben; el Arsenal reserva altura para una segunda línea de receta.
+
+### Corregido
+- Medido con Playwright a 412×915, 320×568 y 1280×800: título contra ficha de monedas, tarjetas de héroe contra `Héroe: ...`, etiqueta y nombre del Pacto, y todos los textos de cartas y pausa quedan sin intersecciones (15 comprobaciones por viewport, cero errores de página).
+
 ## 2026-12-10 12:10 — Telemetría de partida en la pestaña DEV
 ### Añadido
 - Bloque `TELEMETRÍA` en `DebugPanel` (solo DEV): tiempo de partida hasta los niveles 5, 10 y 15 (`m:ss` o `—` si no se alcanzó) y monedas ganadas con el reloj actual de la expedición.

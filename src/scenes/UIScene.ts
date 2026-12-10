@@ -124,6 +124,14 @@ interface LevelUpCardVisual {
   legendaryAura?: LegendaryCardAura;
 }
 
+/** Weapon evolution recipe shown at the bottom of cards and in the arsenal. */
+interface FusionGuideInfo {
+  partnerId: string;
+  partnerName: string;
+  fusionName: string;
+  ready: boolean;
+}
+
 interface ChestSequenceSpark {
   sprite: Phaser.GameObjects.Sprite;
   vx: number;
@@ -216,6 +224,8 @@ export class UIScene extends Phaser.Scene {
   private ultimatePulseTween?: Phaser.Tweens.Tween;
   private ultimateGlowTween?: Phaser.Tweens.Tween;
   private ultimateTutorial?: Phaser.GameObjects.Container;
+  private ultimateLightning?: Phaser.GameObjects.Graphics;
+  private ultimateArcAccumMs = 0;
   private ultimateWasReady = false;
   private lastUltimateLabelKey = '';
   private readonly ultimateButtonSize = 74;
@@ -300,6 +310,8 @@ export class UIScene extends Phaser.Scene {
     this.ultimatePulseTween = undefined;
     this.ultimateGlowTween = undefined;
     this.ultimateTutorial = undefined;
+    this.ultimateLightning = undefined;
+    this.ultimateArcAccumMs = 0;
     this.ultimateWasReady = false;
     this.lastUltimateLabelKey = '';
     this.settingsModal = undefined;
@@ -382,6 +394,7 @@ export class UIScene extends Phaser.Scene {
 
     this.updateProgressionHud();
     this.updateUltimateHud();
+    this.updateUltimateLightning(dtMs);
     this.updateEraHud(delta);
     this.updateDamageVignette(delta);
     this.debugPanel?.update();
@@ -902,6 +915,11 @@ export class UIScene extends Phaser.Scene {
       .circle(0, 0, size * 0.5, UI_THEME.voidBg, 0.94)
       .setStrokeStyle(1.5, UI_THEME.bronze, 0.75);
     const ring = this.add.graphics();
+    // Additive electric mantle drawn only while the Ulti is castable.
+    const lightning = this.add
+      .graphics()
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setVisible(false);
 
     // Cataclismo crest: core + eight spikes + double shockwave ring.
     const iconSize = size * 0.44;
@@ -933,12 +951,14 @@ export class UIScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.tryActivateUltimate());
 
-    container.add([glow, halo, backdrop, ring, icon, stateText, keyLabel, hitZone]);
+    container.add([glow, halo, backdrop, ring, lightning, icon, stateText, keyLabel, hitZone]);
 
     this.ultimateButton = container;
     this.ultimateRing = ring;
     this.ultimateGlow = glow;
     this.ultimateHalo = halo;
+    this.ultimateLightning = lightning;
+    this.ultimateArcAccumMs = 0;
     this.ultimateIcon = icon;
     this.ultimateStateText = stateText;
     this.ultimateWasReady = false;
@@ -1012,6 +1032,12 @@ export class UIScene extends Phaser.Scene {
 
   /** Continuous gold/cyan flash plus the scale pulse while the Ulti is ready. */
   private startUltimateReadyFx(): void {
+    this.ultimateArcAccumMs = 0;
+    if (this.ultimateLightning) {
+      this.ultimateLightning.setVisible(true).setAlpha(1);
+      this.drawUltimateLightning();
+    }
+
     this.ultimatePulseTween?.stop();
     this.ultimatePulseTween = this.tweens.add({
       targets: this.ultimateButton,
@@ -1046,6 +1072,97 @@ export class UIScene extends Phaser.Scene {
     this.ultimateButton?.setScale(1);
     this.ultimateGlow?.setAlpha(1);
     this.ultimateHalo?.setAlpha(0);
+    this.ultimateLightning?.clear().setVisible(false);
+  }
+
+  /** Redraw cadence for the ready arcs: ~14 Hz is smooth and cheap at 60 FPS. */
+  private updateUltimateLightning(dtMs: number): void {
+    const g = this.ultimateLightning;
+    if (!g || !g.visible || !this.ultimateWasReady) {
+      return;
+    }
+    this.ultimateArcAccumMs += dtMs;
+    if (this.ultimateArcAccumMs < 70) {
+      return;
+    }
+    this.ultimateArcAccumMs = 0;
+    this.drawUltimateLightning();
+  }
+
+  /**
+   * Cyan/blue electric mantle around the Cataclismo medallion: a pulsing halo,
+   * jagged rim arcs and radiating bolts, all additive and redrawn with fresh
+   * random segments so the discharge keeps crackling while the Ulti is ready.
+   */
+  private drawUltimateLightning(): void {
+    const g = this.ultimateLightning;
+    if (!g) {
+      return;
+    }
+    const size = this.ultimateButtonSize;
+    const rim = size * 0.5;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 190);
+    g.clear();
+
+    g.fillStyle(0x1d4ed8, 0.07 + 0.11 * pulse);
+    g.fillCircle(0, 0, size * 0.74);
+    g.lineStyle(2, 0x38bdf8, 0.22 + 0.35 * pulse);
+    g.strokeCircle(0, 0, size * 0.58);
+
+    const strokeBolt = (
+      points: Array<{ x: number; y: number }>,
+      width: number,
+      color: number,
+      alpha: number,
+    ): void => {
+      g.lineStyle(width, color, alpha);
+      g.beginPath();
+      g.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i += 1) {
+        g.lineTo(points[i].x, points[i].y);
+      }
+      g.strokePath();
+    };
+
+    const jaggedBolt = (
+      angle: number,
+      r0: number,
+      r1: number,
+      jitter: number,
+      segments: number,
+    ): Array<{ x: number; y: number }> => {
+      const points: Array<{ x: number; y: number }> = [
+        { x: Math.cos(angle) * r0, y: Math.sin(angle) * r0 },
+      ];
+      for (let i = 1; i <= segments; i += 1) {
+        const a = angle + (Math.random() - 0.5) * jitter;
+        const r = r0 + ((r1 - r0) * i) / segments;
+        points.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      return points;
+    };
+
+    // Radiating discharges that lash out from the button rim.
+    for (let i = 0; i < 9; i += 1) {
+      const angle = (i / 9) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const points = jaggedBolt(angle, rim * 0.96, size * (0.62 + Math.random() * 0.24), 0.55, 4);
+      strokeBolt(points, 4, 0x1d4ed8, 0.22);
+      strokeBolt(points, 1.4, 0xdbeafe, 0.9);
+    }
+
+    // Crackling arcs running along the medallion border.
+    for (let i = 0; i < 3; i += 1) {
+      const start = Math.random() * Math.PI * 2;
+      const span = 0.8 + Math.random() * 0.7;
+      const points: Array<{ x: number; y: number }> = [];
+      for (let s = 0; s <= 10; s += 1) {
+        const a = start + (span * s) / 10;
+        const r = rim * (1.02 + (Math.random() - 0.5) * 0.1);
+        points.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+      }
+      strokeBolt(points, 4, 0x1d4ed8, 0.2);
+      strokeBolt(points, 1.6, 0x7dd3fc, 0.95);
+    }
   }
 
   /** Floating, non-blocking first-time hint anchored above the Ulti button. */
@@ -1169,7 +1286,8 @@ export class UIScene extends Phaser.Scene {
     // Expanded expedition sheet: 960x660 on desktop, 520x500 on phones.
     const wide = width >= 840 && height >= 620;
     const panelWidth = Math.min(wide ? 960 : 520, width - 16);
-    const panelHeight = Math.min(wide ? 660 : 500, height - 16);
+    // Taller phone sheet: the pact row and the weapon recipes need the room.
+    const panelHeight = Math.min(wide ? 660 : 560, height - 16);
     const compact = !wide;
     const cx = width / 2;
     const cy = height / 2;
@@ -1342,10 +1460,19 @@ export class UIScene extends Phaser.Scene {
       const isFusion = fusionsData.some((fusion) => fusion.weaponId === id);
       const vectorEmblem = WEAPON_VECTOR_EMBLEMS[id];
       const weaponLevel = state?.getWeaponLevel(id) ?? 1;
+      const recipe = fusionsData.find((fusion) => fusion.requires.includes(id));
+      const partnerId = recipe?.requires.find((req) => req !== id);
+      const partnerName = partnerId ? weaponsConfig[partnerId]?.name : undefined;
+      const partnerOwned = partnerId
+        ? (state?.unlockedWeapons ?? []).includes(partnerId)
+        : false;
       return {
         label: cfg?.name ?? id,
         value: isFusion ? `Fusión · Nv ${weaponLevel}` : `Nv ${weaponLevel}`,
         valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textSecondary,
+        // Compact evolution recipe: green once both ingredient weapons are owned.
+        sub: recipe && partnerId ? `+ ${partnerName ?? partnerId} → ${recipe.name}` : undefined,
+        subColor: partnerOwned ? UI_THEME.positiveHex : UI_THEME.textMuted,
         // Vector crests replace the generic fallback diamond entirely.
         iconKey: vectorEmblem
           ? undefined
@@ -1369,6 +1496,11 @@ export class UIScene extends Phaser.Scene {
       emblem?: UpgradeStatIcon;
       weaponEmblem?: WeaponEmblemId;
       arcana?: ArcanaEffectId;
+      /** Second line with the fusion recipe of a base weapon. */
+      sub?: string;
+      subColor?: string;
+      /** Put the value on its own line so long names never collide. */
+      stack?: boolean;
     };
     type PauseBlockDef = {
       title: string;
@@ -1390,8 +1522,9 @@ export class UIScene extends Phaser.Scene {
       },
     ];
 
+    // Narrow panels stack the pact: its name is far longer than the label.
     const compactAttributeRows: PauseRow[] = attributeRows.map((row) =>
-      row.arcana ? { ...row, label: 'Pacto' } : row,
+      row.arcana ? { ...row, label: 'Pacto', stack: true } : row,
     );
 
     const infoBlockDefs: PauseBlockDef[] = wide
@@ -1415,7 +1548,7 @@ export class UIScene extends Phaser.Scene {
           },
           {
             title: 'Arsenal equipado',
-            height: 178,
+            height: 196,
             accent: UI_THEME.bronze,
             rows: weaponRows.slice(0, 5),
           },
@@ -1474,12 +1607,14 @@ export class UIScene extends Phaser.Scene {
       const rightX = cx + gap / 2 + halfW / 2;
       const available = Math.max(200, top + panelHeight - pad - infoTop);
       const rowHeight = Math.max(110, Math.min(152, Math.round(available * 0.5)));
+      // Extra height for the stacked pact row on phones.
+      const infoRowHeight = rowHeight + 16;
       blocks.push(
         this.createPauseInfoBlock(
           leftX,
-          infoTop + rowHeight / 2,
+          infoTop + infoRowHeight / 2,
           halfW,
-          rowHeight,
+          infoRowHeight,
           infoBlockDefs[0].title,
           infoBlockDefs[0].accent,
           infoBlockDefs[0].rows,
@@ -1487,9 +1622,9 @@ export class UIScene extends Phaser.Scene {
         ),
         this.createPauseInfoBlock(
           rightX,
-          infoTop + rowHeight / 2,
+          infoTop + infoRowHeight / 2,
           halfW,
-          rowHeight,
+          infoRowHeight,
           infoBlockDefs[1].title,
           infoBlockDefs[1].accent,
           infoBlockDefs[1].rows,
@@ -1497,11 +1632,11 @@ export class UIScene extends Phaser.Scene {
         ),
       );
       const arsenal = infoBlockDefs[2];
-      const arsenalHeight = Math.max(64, available - rowHeight - gap);
+      const arsenalHeight = Math.max(64, available - infoRowHeight - gap);
       blocks.push(
         this.createPauseInfoBlock(
           cx,
-          infoTop + rowHeight + gap + arsenalHeight / 2,
+          infoTop + infoRowHeight + gap + arsenalHeight / 2,
           panelWidth - pad * 2,
           arsenalHeight,
           arsenal.title,
@@ -1553,6 +1688,9 @@ export class UIScene extends Phaser.Scene {
       emblem?: UpgradeStatIcon;
       weaponEmblem?: WeaponEmblemId;
       arcana?: ArcanaEffectId;
+      sub?: string;
+      subColor?: string;
+      stack?: boolean;
     }>,
     dpr: number,
   ): Phaser.GameObjects.Container {
@@ -1571,10 +1709,14 @@ export class UIScene extends Phaser.Scene {
     surface.fillRoundedRect(-width / 2 + 12, -height / 2 + 10, 3, 16, 1.5);
 
     // 30% larger block typography than the original pause sheet.
-    const narrow = width < 160;
+    // Half-width phone blocks (≈178 px) need the smaller type to keep a full
+    // era or pact name on one line.
+    const narrow = width < 210;
+    // Half-of-a-phone blocks cannot fit an icon plus a label and its value.
+    const tiny = width < 160;
     const headingSize = narrow ? 12 : 13;
-    const bodySize = narrow ? 12 : 14;
-    const iconSize = narrow ? 16 : 20;
+    const bodySize = tiny ? 11 : narrow ? 12 : 14;
+    const iconSize = tiny ? 0 : narrow ? 16 : 20;
 
     const heading = this.add
       .text(-width / 2 + 22, -height / 2 + 18, title.toUpperCase(), {
@@ -1605,20 +1747,34 @@ export class UIScene extends Phaser.Scene {
     }
 
     const rowTop = -height / 2 + 40;
-    const rowH = Math.min(26, Math.max(13, (height - 48) / rows.length));
+    const usable = Math.max(13 * rows.length, height - 48);
+    const stackedRows = rows.filter((row) => row.stack).length;
+    const canStack = stackedRows > 0 && usable >= 32 + (rows.length - stackedRows) * 19;
+    const stackCount = canStack ? stackedRows : 0;
+    const stackH = stackCount > 0 ? 32 : 0;
+    // Rows with a fusion recipe reserve a second line; the rest stay compact.
+    const flowRows = rows.filter((row) => !(row.stack && canStack));
+    const desiredHeight = flowRows.reduce((sum, row) => sum + (row.sub ? 34 : 20), 0);
+    const flowUsable = usable - stackH * stackCount;
+    const flowScale = desiredHeight > 0 ? Math.min(1, Math.max(0.5, flowUsable / desiredHeight)) : 1;
+    let rowCursor = rowTop;
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
-      const y = rowTop + rowH * i + rowH / 2;
-      let labelX = -width / 2 + 16;
+      const isStacked = Boolean(row.stack) && canStack;
+      const rowH = isStacked ? stackH : Math.max(14, (row.sub ? 34 : 20) * flowScale);
+      const showSub = Boolean(row.sub) && !isStacked && rowH >= 32;
+      const y = rowCursor + rowH / 2;
+      rowCursor += rowH;
+      let labelX = -width / 2 + (tiny ? 14 : 16);
       const iconY = y;
-      if (row.iconKey) {
+      if (row.iconKey && iconSize > 0) {
         const icon = this.add
           .image(labelX + iconSize / 2, iconY, row.iconKey)
           .setDisplaySize(iconSize, iconSize)
           .setTint(row.iconTint ?? UI_THEME.gold);
         container.add(icon);
         labelX += iconSize + 6;
-      } else if (row.emblem) {
+      } else if (row.emblem && iconSize > 0) {
         const emblem = createUpgradeMedallion(
           this,
           labelX + iconSize / 2,
@@ -1629,7 +1785,7 @@ export class UIScene extends Phaser.Scene {
         );
         container.add(emblem);
         labelX += iconSize + 6;
-      } else if (row.weaponEmblem) {
+      } else if (row.weaponEmblem && iconSize > 0) {
         const medallion = createWeaponMedallion(
           this,
           labelX + iconSize / 2,
@@ -1640,7 +1796,7 @@ export class UIScene extends Phaser.Scene {
         );
         container.add(medallion);
         labelX += iconSize + 6;
-      } else if (row.arcana) {
+      } else if (row.arcana && iconSize > 0) {
         const medallion = createArcanaMedallion(
           this,
           labelX + iconSize / 2,
@@ -1652,26 +1808,52 @@ export class UIScene extends Phaser.Scene {
         container.add(medallion);
         labelX += iconSize + 6;
       }
+      const rowSize = isStacked ? bodySize - 2 : bodySize;
+      const lineY = isStacked ? y - 8 : showSub ? y - 8 : y;
       const label = this.add
-        .text(labelX, y, row.label, {
+        .text(labelX, lineY, row.label, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: `${bodySize}px`,
+          fontSize: `${rowSize}px`,
           color: UI_THEME.textSecondary,
           resolution: dpr,
-          wordWrap: { width: width * 0.52 },
+          wordWrap: {
+            width: Math.max(40, tiny ? width - 70 : isStacked ? width - 40 : width - 96),
+          },
         })
         .setOrigin(0, 0.5);
+      // The value gets every pixel the label leaves free, so a long pact name
+      // wraps inside its own column instead of running under the label.
+      const valueWrap = isStacked
+        ? width - 28
+        : Math.max(44, width / 2 - 14 - (labelX + label.width + 8));
       const value = this.add
-        .text(width / 2 - 14, y, row.value, {
+        .text(width / 2 - 14, isStacked ? y + 8 : lineY, row.value, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: `${bodySize}px`,
+          fontSize: `${rowSize}px`,
           fontStyle: '600',
           color: row.valueColor ?? UI_THEME.textPrimary,
           align: 'right',
+          wordWrap: { width: valueWrap },
           resolution: dpr,
         })
         .setOrigin(1, 0.5);
       container.add([label, value]);
+
+      // Second line with the full recipe, green once both halves are owned.
+      if (showSub && row.sub) {
+        const sub = this.add
+          .text(labelX, y + 9, row.sub, {
+            fontFamily: UI_FONTS.BODY,
+            fontSize: `${narrow ? 10 : 11}px`,
+            fontStyle: '600',
+            color: row.subColor ?? UI_THEME.textMuted,
+            resolution: dpr,
+            wordWrap: { width: width - 34 },
+            maxLines: 1,
+          })
+          .setOrigin(0, 0.5);
+        container.add(sub);
+      }
     }
 
     return container;
@@ -1868,8 +2050,9 @@ export class UIScene extends Phaser.Scene {
       actionsY = Math.min(height - 34, cardY + cardH / 2 + 36);
     } else {
       const cardW = Math.min(360, width - 32);
-      // Reserve a strip at the bottom for reroll / skip / banish.
-      const cardH = Math.max(78, Math.min(112, Math.floor((height - subtitleY - 116) / 3)));
+      // Reserve a strip at the bottom for reroll / skip / banish. Cards get
+      // enough height for the evolution hint row under the copy.
+      const cardH = Math.max(78, Math.min(132, Math.floor((height - subtitleY - 116) / 3)));
       const gap = 12;
       const startY = subtitleY + 24 + cardH / 2;
 
@@ -1996,6 +2179,19 @@ export class UIScene extends Phaser.Scene {
       )
       .setOrigin(1, 0.5);
 
+    // Only weapon cards advertise a recipe; stat cards never do.
+    const fusionGuide =
+      upgrade.stat === 'unlockWeapon' || upgrade.stat === 'weaponLevel'
+        ? this.findFusionGuide(upgrade.weaponId)
+        : undefined;
+    // Tiny compact cards fold the hint into the description instead of a row.
+    const inlineFusion = compact && fusionGuide !== undefined && height < 100;
+    const fusionHintText = fusionGuide
+      ? fusionGuide.ready
+        ? `¡FUSIÓN LISTA! → ${fusionGuide.fusionName}`
+        : `Combina con: ${fusionGuide.partnerName}`
+      : '';
+
     const cardTitle = this.add
       .text(compact ? -width / 2 + 16 : 0, compact ? -height / 2 + 50 : -6, upgrade.title, {
         fontFamily: UI_FONTS.DISPLAY,
@@ -2008,17 +2204,54 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(compact ? 0 : 0.5, 0.5);
 
+    // Compact copy starts right under the real title box (weapon cards can wrap
+    // to two lines) and stops short of the evolution row.
+    const compactDescTop = cardTitle.y + cardTitle.height / 2 + 6;
+    const compactDescBottom = fusionGuide && !inlineFusion ? height / 2 - 22 : height / 2 - 6;
+    const compactDescLines = Math.max(
+      1,
+      Math.min(2, Math.floor((compactDescBottom - compactDescTop) / 15)),
+    );
+    const descriptionY = compact ? compactDescTop + 8 : fusionGuide ? 30 : 34;
     const description = this.add
-      .text(compact ? -width / 2 + 16 : 0, compact ? -height / 2 + 72 : 34, upgrade.description, {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: compact ? '11px' : '12px',
-        color: UI_THEME.textSecondary,
-        wordWrap: { width: width - 32 },
-        align: compact ? 'left' : 'center',
-        lineSpacing: 4,
-        resolution: textResolution,
-      })
+      .text(
+        compact ? -width / 2 + 16 : 0,
+        descriptionY,
+        inlineFusion ? `${upgrade.description}\n${fusionHintText}` : upgrade.description,
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: compact ? '11px' : '12px',
+          color: UI_THEME.textSecondary,
+          wordWrap: { width: width - 32 },
+          align: compact ? 'left' : 'center',
+          lineSpacing: fusionGuide ? 3 : 4,
+          // The evolution row owns the bottom of the card: never let the copy
+          // grow into it.
+          ...(fusionGuide && !inlineFusion
+            ? { maxLines: compact ? compactDescLines : 3 }
+            : {}),
+          resolution: textResolution,
+        },
+      )
       .setOrigin(compact ? 0 : 0.5, 0.5);
+
+    // Copy starts under the real title box on every layout, so a wrapped
+    // weapon title can never run into the description.
+    description.setY(
+      compact
+        ? compactDescTop + description.height / 2
+        : cardTitle.y + cardTitle.height / 2 + 6 + description.height / 2,
+    );
+
+    const fusionItems =
+      fusionGuide && !inlineFusion
+        ? this.buildFusionGuideVisuals(
+            fusionGuide,
+            width,
+            compact ? height / 2 - 11 : height / 2 - 14,
+            compact,
+          )
+        : [];
 
     cardContainer.add([
       surface,
@@ -2029,6 +2262,7 @@ export class UIScene extends Phaser.Scene {
       rarityBadge,
       cardTitle,
       description,
+      ...fusionItems,
     ]);
 
     hitZone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
@@ -2088,6 +2322,92 @@ export class UIScene extends Phaser.Scene {
 
     const icon = UPGRADE_STAT_ICONS[upgrade.stat] ?? 'damage';
     return [createUpgradeMedallion(this, 0, y, size, icon, accentColor)];
+  }
+
+  /** Finds the evolution recipe a weapon belongs to, if any. */
+  private findFusionGuide(weaponId: string | undefined): FusionGuideInfo | undefined {
+    if (!weaponId) {
+      return undefined;
+    }
+    const fusion = fusionsData.find((entry) => entry.requires.includes(weaponId));
+    if (!fusion) {
+      return undefined;
+    }
+    const partnerId = fusion.requires.find((id) => id !== weaponId) ?? fusion.requires[0];
+    if (!partnerId) {
+      return undefined;
+    }
+    const owned = this.getGameState()?.unlockedWeapons ?? [];
+    return {
+      partnerId,
+      partnerName: weaponsConfig[partnerId]?.name ?? partnerId,
+      fusionName: fusion.name,
+      ready: owned.includes(weaponId) && owned.includes(partnerId),
+    };
+  }
+
+  /**
+   * Evolution hint at the bottom of a weapon card: partner icon plus
+   * "Combina con" while the other ingredient is missing, gold/cyan once the
+   * player already owns both halves of the recipe.
+   */
+  private buildFusionGuideVisuals(
+    guide: FusionGuideInfo,
+    width: number,
+    y: number,
+    compact: boolean,
+  ): Phaser.GameObjects.GameObject[] {
+    const dpr = getRenderDpr();
+    const iconSize = compact ? 14 : 16;
+    const textSize = compact ? 10 : 11;
+    const label = compact
+      ? guide.ready
+        ? `¡FUSIÓN LISTA! → ${guide.fusionName}`
+        : `Combina con: ${guide.partnerName}`
+      : guide.ready
+        ? `→ ${guide.fusionName}`
+        : guide.partnerName;
+
+    const text = this.add
+      .text(0, y, label, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: `${textSize}px`,
+        fontStyle: guide.ready ? '700' : '500',
+        color: guide.ready ? '#7dd3fc' : UI_THEME.textSecondary,
+        resolution: dpr,
+      })
+      .setOrigin(0, 0.5);
+
+    const total = iconSize + 6 + text.width;
+    const left = compact ? -width / 2 + 16 : -total / 2;
+    text.setX(left + iconSize + 6);
+
+    const partner = weaponsConfig[guide.partnerId];
+    const visual = partner
+      ? resolveSpriteVisual(this.textures, partner.textureKey, partner.spritePath)
+      : undefined;
+    const icon = this.add
+      .image(left + iconSize / 2, y, visual?.textureKey ?? gameConfig.textures.circleKey)
+      .setDisplaySize(iconSize, iconSize);
+    if (!visual?.isCustomSprite) {
+      icon.setTint(partner ? parseHexColor(partner.color) : UI_THEME.gold);
+    }
+
+    const items: Phaser.GameObjects.GameObject[] = [icon, text];
+    if (!compact) {
+      items.push(
+        this.add
+          .text(0, y - 14, guide.ready ? '¡FUSIÓN LISTA!' : 'Combina con:', {
+            fontFamily: UI_FONTS.BODY,
+            fontSize: '11px',
+            fontStyle: '700',
+            color: guide.ready ? UI_THEME.goldBrightHex : UI_THEME.textMuted,
+            resolution: dpr,
+          })
+          .setOrigin(0.5),
+      );
+    }
+    return items;
   }
 
   private refreshCardFocusVisuals(_animateScale = false): void {

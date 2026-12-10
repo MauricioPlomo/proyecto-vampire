@@ -49,7 +49,14 @@ export function computeMenuLayout(width: number, height: number): MenuLayoutMetr
   const isShort = height < 640;
   const margin = isVeryShort ? 12 : isShort ? 16 : 24;
   const titleFontSize = width >= 760 ? (isShort ? 30 : 40) : width < 420 ? 22 : 27;
-  const titleY = margin + (isShort ? 22 : 34);
+  // The mute button and the coin wallet own the first row: the title starts
+  // below them, so narrow phones never overlap the logo with the wallet.
+  const headerH = isVeryShort ? 28 : 32;
+  const headerBottom = margin + headerH;
+  const titleY = Math.max(
+    margin + (isShort ? 22 : 34),
+    headerBottom + (isVeryShort ? 10 : 14) + titleFontSize / 2,
+  );
   const dividerY = titleY + (isShort ? 20 : 28);
   const subtitleY = dividerY + (isShort ? 13 : 17);
 
@@ -68,7 +75,9 @@ export function computeMenuLayout(width: number, height: number): MenuLayoutMetr
   const ctaY = height - margin - ctaH / 2;
   const ctaTop = ctaY - ctaH / 2;
   const cardsAreaTop = contentTop;
-  const cardsAreaH = Math.max(96, ctaTop - 12 - cardsAreaTop);
+  // Reserve the strip above the CTA for the "Héroe: ..." caption so the
+  // stacked phone cards never run into it.
+  const cardsAreaH = Math.max(96, ctaTop - 28 - cardsAreaTop);
   const cardsAreaW = Math.min(width - margin * 2, 1180);
   const ctaW = Math.min(cardsAreaW, 420);
 

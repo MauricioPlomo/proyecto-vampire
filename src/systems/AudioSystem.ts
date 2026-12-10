@@ -22,6 +22,7 @@ const MUSIC_ARP_PATTERN = [0, 2, 4, 1, 3, 5, 4, 2, 0, 3, 6, 4, 2, 5, 3, 1];
 export class AudioSystem {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private musicGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicTimer: ReturnType<typeof setInterval> | null = null;
@@ -41,6 +42,7 @@ export class AudioSystem {
   /** Fast-kill streak feeding the rising kill pitch; resets by time window. */
   private killStreak = 0;
   private lastCardSelectTime = -1;
+  private lastUltiReadyTime = -1;
   private lastSpearTime = -1;
   private lastArrowRainTime = -1;
   private lastMissileTime = -1;
@@ -48,7 +50,9 @@ export class AudioSystem {
   private gemStreak = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
-  private readonly masterVolume = 0.24;
+  // Loud enough to reach the player over phone speakers; the master
+  // compressor below keeps the summed buses from clipping at this level.
+  private readonly masterVolume = 0.72;
   // Music bus headroom: the user setting multiplies this level (0.8 → 0.6).
   private readonly musicBusLevel = 0.75;
   private musicLevel = 0.8;
@@ -145,7 +149,17 @@ export class AudioSystem {
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-      this.masterGain.connect(this.ctx.destination);
+
+      // Master compressor before the speakers: the high master gain stays
+      // loud while transients and stacked SFX are tamed instead of clipping.
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -8;
+      this.compressor.knee.value = 12;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.22;
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
 
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = this.muted ? 0 : this.sfxLevel;
@@ -353,13 +367,23 @@ export class AudioSystem {
     if (!ctx) return;
 
     const now = ctx.currentTime;
+    // One cue per readiness window: a scene rebuild must not stack the arpeggio.
+    if (now - this.lastUltiReadyTime < 0.6) {
+      return;
+    }
+    this.lastUltiReadyTime = now;
+
+    // Electric ascent: a filtered noise sweep climbing into the crystal chime.
+    this.triggerTone(ctx, 'triangle', 620, 2480, 0.34, 0.1, now);
+    this.triggerNoiseBurst(ctx, 900, 6400, 1.2, 0.3, 0.07, now);
+
     const notes = [1046.5, 1318.51, 1567.98, 2093.0];
     for (let i = 0; i < notes.length; i += 1) {
-      const t = now + i * 0.075;
-      this.triggerTone(ctx, 'sine', notes[i], notes[i] * 1.004, 0.55, 0.12, t);
-      this.triggerTone(ctx, 'triangle', notes[i] * 2, notes[i] * 2, 0.32, 0.05, t + 0.012);
+      const t = now + 0.1 + i * 0.075;
+      this.triggerTone(ctx, 'sine', notes[i], notes[i] * 1.004, 0.55, 0.15, t);
+      this.triggerTone(ctx, 'triangle', notes[i] * 2, notes[i] * 2, 0.32, 0.06, t + 0.012);
     }
-    this.triggerNoiseBurst(ctx, 7200, 3200, 0.32, 0.16, 0.05, now);
+    this.triggerNoiseBurst(ctx, 7200, 3200, 0.32, 0.16, 0.05, now + 0.1);
   }
 
   /** Rising charge sweep layered under the ~1.3 s era transformation. */
@@ -823,6 +847,7 @@ export class AudioSystem {
     }
     this.musicGain = null;
     this.sfxGain = null;
+    this.compressor = null;
     this.noiseBuffer = null;
     if (this.ctx) {
       void this.ctx.close().catch(() => {});

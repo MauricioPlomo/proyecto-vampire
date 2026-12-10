@@ -751,6 +751,14 @@ describe('main menu layout', () => {
       expect(layout.ctaY + layout.ctaH / 2).toBeLessThanOrEqual(height);
       expect(layout.cardsAreaH).toBeGreaterThan(0);
       expect(layout.cardsAreaW).toBeLessThanOrEqual(width);
+      // The wallet/mute row sits above the title on every density.
+      expect(layout.titleY - layout.titleFontSize / 2).toBeGreaterThanOrEqual(
+        layout.margin + 28,
+      );
+      // The "Héroe: ..." caption owns the strip above the CTA.
+      expect(layout.cardsAreaTop + layout.cardsAreaH).toBeLessThanOrEqual(
+        layout.ctaY - layout.ctaH / 2 - 26,
+      );
     }
   });
 
