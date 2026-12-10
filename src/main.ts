@@ -5,29 +5,36 @@ import { GameOverScene } from './scenes/GameOverScene';
 import { GameScene } from './scenes/GameScene';
 import { MenuScene } from './scenes/MenuScene';
 import { UIScene } from './scenes/UIScene';
-import { getRenderDpr } from './ui/theme';
+import { computeCanvasBuffer, getRenderDpr } from './ui/theme';
 
 function getParentViewport(): { cssWidth: number; cssHeight: number } {
   const parentEl = document.getElementById('game');
   const cssWidth = Math.max(
     1,
-    Math.floor(parentEl?.clientWidth || window.innerWidth || gameConfig.display.width),
+    Math.round(parentEl?.clientWidth || window.innerWidth || gameConfig.display.width),
   );
   const cssHeight = Math.max(
     1,
-    Math.floor(parentEl?.clientHeight || window.innerHeight || gameConfig.display.height),
+    Math.round(parentEl?.clientHeight || window.innerHeight || gameConfig.display.height),
   );
   return { cssWidth, cssHeight };
 }
 
 const initialDpr = getRenderDpr();
 const initialViewport = getParentViewport();
+const initialBuffer = computeCanvasBuffer(
+  initialViewport.cssWidth,
+  initialViewport.cssHeight,
+  initialDpr,
+);
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game',
-  width: Math.floor(initialViewport.cssWidth * initialDpr),
-  height: Math.floor(initialViewport.cssHeight * initialDpr),
+  // Integer CSS box x dpr: the backing store and the CSS size stay on the same
+  // grid, so the UI camera maps 1 CSS px to exactly dpr device px.
+  width: initialBuffer.bufferWidth,
+  height: initialBuffer.bufferHeight,
   backgroundColor: gameConfig.display.backgroundColor,
   render: {
     antialias: true,
@@ -37,7 +44,7 @@ const config: Phaser.Types.Core.GameConfig = {
   scale: {
     mode: Phaser.Scale.NONE,
     autoCenter: Phaser.Scale.CENTER_BOTH,
-    zoom: 1 / initialDpr,
+    zoom: initialBuffer.zoom,
   },
   input: {
     activePointers: 3,
@@ -49,22 +56,21 @@ const config: Phaser.Types.Core.GameConfig = {
 
 const game = new Phaser.Game(config);
 
+/**
+ * Phaser owns the canvas CSS size (buffer * zoom). Recomputing both together
+ * keeps whole CSS pixels and a buffer of exactly `css * dpr`, so a fractional
+ * device pixel ratio never stretches the canvas between device pixels.
+ */
 const syncHiDpiCanvas = (): void => {
   const dpr = getRenderDpr();
   const { cssWidth, cssHeight } = getParentViewport();
-  const targetWidth = Math.max(1, Math.floor(cssWidth * dpr));
-  const targetHeight = Math.max(1, Math.floor(cssHeight * dpr));
-  const targetZoom = 1 / dpr;
+  const next = computeCanvasBuffer(cssWidth, cssHeight, dpr);
 
-  if (Math.abs(game.scale.zoom - targetZoom) > 1e-4) {
-    game.scale.setZoom(targetZoom);
+  if (Math.abs(game.scale.zoom - next.zoom) > 1e-6) {
+    game.scale.setZoom(next.zoom);
   }
-  if (game.scale.width !== targetWidth || game.scale.height !== targetHeight) {
-    game.scale.resize(targetWidth, targetHeight);
-  }
-  if (game.canvas) {
-    game.canvas.style.width = `${cssWidth}px`;
-    game.canvas.style.height = `${cssHeight}px`;
+  if (game.scale.width !== next.bufferWidth || game.scale.height !== next.bufferHeight) {
+    game.scale.resize(next.bufferWidth, next.bufferHeight);
   }
 };
 

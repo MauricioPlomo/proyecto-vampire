@@ -298,7 +298,7 @@ export class MenuScene extends Phaser.Scene {
       const emblemText = this.add
         .text(emblemX, emblemY, 'EMBLEMA CRONO-MAESTRO', {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '10px',
+          fontSize: '11px',
           fontStyle: '700',
           color: UI_THEME.goldBrightHex,
           resolution: dpr,
@@ -403,7 +403,7 @@ export class MenuScene extends Phaser.Scene {
       const ctaSubtitle = this.add
         .text(cx, layout.ctaY - layout.ctaH / 2 - 9, `Héroe: ${selectedHero}`, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '10px',
+          fontSize: '11px',
           fontStyle: '600',
           color: UI_THEME.textMuted,
           resolution: dpr,
@@ -461,7 +461,7 @@ export class MenuScene extends Phaser.Scene {
             'La forja y las monedas se conservan entre expediciones',
             {
               fontFamily: UI_FONTS.BODY,
-              fontSize: '10px',
+              fontSize: '11px',
               color: UI_THEME.textMuted,
               resolution: dpr,
             },
@@ -731,9 +731,9 @@ export class MenuScene extends Phaser.Scene {
       }
 
       const weaponCaption = this.add
-        .text(panelLeft + 46, weaponTop + 6, 'ARMA INICIAL', {
+        .text(panelLeft + 46, weaponTop + 4, 'ARMA INICIAL', {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '9px',
+          fontSize: '11px',
           fontStyle: '700',
           color: UI_THEME.bronzeHex,
           resolution: dpr,
@@ -741,7 +741,7 @@ export class MenuScene extends Phaser.Scene {
         .setOrigin(0, 0);
 
       const weaponText = this.add
-        .text(panelLeft + 46, weaponTop + 17, weapon?.name ?? '—', {
+        .text(panelLeft + 46, weaponTop + 19, weapon?.name ?? '—', {
           fontFamily: UI_FONTS.BODY,
           fontSize: weaponH < 42 ? '14px' : '15px',
           fontStyle: '600',
@@ -799,14 +799,14 @@ export class MenuScene extends Phaser.Scene {
       }
     } else {
       const weaponLine = this.add
-        .text(copyLeft, height / 2 - 34, `Arma: ${weapon?.name ?? '—'}`, {
+        .text(copyLeft, 0, `Arma: ${weapon?.name ?? '—'}`, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '9.5px',
+          fontSize: '11px',
           fontStyle: '600',
           color: UI_THEME.textSecondary,
           resolution: dpr,
         })
-        .setOrigin(0, 0.5);
+        .setOrigin(0, 1);
       const summary =
         modifierEntries.length === 0
           ? 'Sin penalizaciones'
@@ -821,15 +821,19 @@ export class MenuScene extends Phaser.Scene {
               })
               .join(' · ');
       const statsLine = this.add
-        .text(copyLeft, height / 2 - 22, summary, {
+        .text(copyLeft, 0, summary, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '8.5px',
+          fontSize: '11px',
           fontStyle: '600',
           color: UI_THEME.textMuted,
           wordWrap: { width: copyWidth },
           resolution: dpr,
         })
-        .setOrigin(0, 0.5);
+        .setOrigin(0, 1);
+      // Bottom-up stack: a wrapped stat summary can never run into the status
+      // and unlock row that shares the card's lower edge.
+      statsLine.setPosition(copyLeft, stripY - 15);
+      weaponLine.setPosition(copyLeft, statsLine.y - statsLine.height - 3);
       children.push(weaponLine, statsLine);
     }
 
@@ -846,7 +850,7 @@ export class MenuScene extends Phaser.Scene {
     const status = this.add
       .text(width / 2 - 14, stripY, statusLabel, {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '9px',
+        fontSize: '11px',
         fontStyle: '700',
         color: statusColor,
         resolution: dpr,
@@ -888,7 +892,7 @@ export class MenuScene extends Phaser.Scene {
         height: 26,
         label: canAfford ? `Desbloquear · ${cost}` : `${cost} monedas`,
         variant: canAfford ? 'primary' : 'secondary',
-        fontSize: 10,
+        fontSize: 11,
         radius: 6,
         onClick: () => {
           this.audioSystem?.unlock();

@@ -2,6 +2,20 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 11:40 — Nitidez de texto medida y corregida
+### Añadido
+- `computeCanvasBuffer` en `ui/theme.ts`: el canvas se dimensiona con una caja CSS entera y un buffer de `round(css × dpr)`, y Phaser deriva el `zoom` de ambos, así que `getLogicalViewport` devuelve exactamente el ancho CSS. El override `?renderDpr=3` permite subir el tope de densidad por dispositivo.
+
+### Modificado
+- `index.html` y `BootScene` cargan Cinzel 700 y Plus Jakarta Sans 700: la UI pedía `fontStyle: '700'` en 11 estilos y el navegador los sintetizaba.
+- `syncUiCameraForDpr` activa `camera.roundPixels`, así cada etiqueta de UI cae en un píxel de dispositivo entero aunque su posición lógica sea fraccionaria (centradas de ancho impar, `width / 2`).
+- `FloatingDamageText`/`FloatingTextSystem` rasterizan los textos de mundo a la resolución del zoom real de cámara (`dpr × viewportZoom × tacticalZoom`, redondeado a 0,25 y con techo 3): a 1920×1080 pasan de `resolution: 1` a `1,75` con zoom `1,714`, en lugar de ampliarse desde el atlas de 15 px. Se recalcula solo cuando el zoom cambia más de 0,12.
+- `refreshCardFocusVisuals` ya no escala la carta enfocada a 1,03: el foco se marca solo con el borde, sin remuestrear los glifos.
+- Mínimo legible en 11 px: suben las etiquetas de 8,5–10 px del menú (arma inicial, resumen de stats, estado, subtítulo del CTA, aviso de la Forja, compra de héroe), del HUD (subtítulo de evento, barra de jefe, tecla `[E]`, aviso de Ulti, detalles de la pausa). En las tarjetas compactas de héroe el bloque de arma y stats se ancla de abajo arriba para que un resumen de dos líneas no choque con la fila de estado.
+
+### Corregido
+- Medido con Playwright a `deviceScaleFactor` 1, 1,25, 1,5, 2 y 3 (1280×800, 1093×769 y 412×915): el buffer y el tamaño CSS ya no se separan del dpr (antes la caja CSS quedaba en 1092,8 px para un layout de 1092,8). En pantallas 3× el canvas se sigue dibujando a 2 ppc: la captura del móvil 3× se veía blanda y sigue igual salvo que se use `?renderDpr=3`.
+
 ## 2026-12-10 13:00 — Perseguidores nuevos y tono de bajas en racha
 ### Añadido
 - Dos variantes de perseguidor: `zigzag`, que serpentea lateralmente girando el vector de dirección con un seno lento, y `explorer`, que retrocede durante ~1 s y después embiste a 1,35× de velocidad, alternando 2,2 s de persecución y 1,4 s de retirada.

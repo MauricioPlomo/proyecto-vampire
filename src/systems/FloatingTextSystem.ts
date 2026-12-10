@@ -8,14 +8,20 @@ import { FloatingDamageText } from '../entities/FloatingDamageText';
  */
 export class FloatingTextSystem {
   private readonly pool: ObjectPool<FloatingDamageText>;
+  private readonly items: FloatingDamageText[] = [];
   private spawnSeq = 0;
   private showDamageNumbers = true;
+  private lastCameraZoom = 0;
 
   constructor(scene: Phaser.Scene, maxCapacity: number) {
     const safeCapacity = Math.max(1, maxCapacity);
     this.pool = new ObjectPool<FloatingDamageText>({
       initialCapacity: safeCapacity,
-      factory: () => new FloatingDamageText(scene),
+      factory: () => {
+        const item = new FloatingDamageText(scene);
+        this.items.push(item);
+        return item;
+      },
       onRelease: (item) => item.deactivate(),
       onDestroy: (item) => item.destroy(),
       autoExpand: false,
@@ -33,6 +39,17 @@ export class FloatingTextSystem {
   /** Toggles combat damage numbers; world labels (heals, events) stay visible. */
   public setDamageNumbersVisible(visible: boolean): void {
     this.showDamageNumbers = visible;
+  }
+
+  /** Re-rasterises the pooled labels only when the world zoom really moved. */
+  public syncTextResolution(cameraZoom: number): void {
+    if (Math.abs(cameraZoom - this.lastCameraZoom) < 0.12) {
+      return;
+    }
+    this.lastCameraZoom = cameraZoom;
+    for (let i = 0; i < this.items.length; i += 1) {
+      this.items[i].setCameraZoom(cameraZoom);
+    }
   }
 
   public spawnDamage(x: number, y: number, amount: number, color = '#fde047'): void {

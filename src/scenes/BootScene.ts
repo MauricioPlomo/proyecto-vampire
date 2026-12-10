@@ -130,8 +130,12 @@ export class BootScene extends Phaser.Scene {
     void Promise.allSettled([
       document.fonts.load('500 28px "Cinzel"'),
       document.fonts.load('600 28px "Cinzel"'),
+      // The UI uses weight 700 for labels and keycaps; load it for real so the
+      // browser never synthesizes (smears) a bold face.
+      document.fonts.load('700 28px "Cinzel"'),
       document.fonts.load('400 16px "Plus Jakarta Sans"'),
       document.fonts.load('600 16px "Plus Jakarta Sans"'),
+      document.fonts.load('700 16px "Plus Jakarta Sans"'),
       document.fonts.ready,
     ]).then(() => {
       window.clearTimeout(timeoutId);

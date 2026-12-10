@@ -45,7 +45,7 @@ import { ObstacleSystem } from '../systems/ObstacleSystem';
 import { PickupSystem } from '../systems/PickupSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { type TacticalCombatState, WaveSystem } from '../systems/WaveSystem';
-import { getRenderDpr } from '../ui/theme';
+import { getLogicalViewport, getRenderDpr } from '../ui/theme';
 
 /** Portal tint per random event: crimson tide, purple elite and golden horde. */
 const EVENT_PORTAL_COLORS: Record<RandomEventKind, number> = {
@@ -580,6 +580,7 @@ export class GameScene extends Phaser.Scene {
     this.waveSystem.update(dtMs, this.cameras.main, this.player);
     this.combatSystem.update(simDtSeconds, dtMs, this.player);
     this.floatingTextSystem.update(simDtSeconds, dtMs);
+    this.floatingTextSystem.syncTextResolution(this.cameras.main.zoom);
     this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
 
     if (this.gameState.hp <= 0) {
@@ -728,11 +729,10 @@ export class GameScene extends Phaser.Scene {
    * 1920x1080 window zooms 1.5x, so sprites are not tiny on desktop.
    */
   private computeViewportZoom(): number {
-    const dpr = getRenderDpr();
-    const camera = this.cameras.main;
+    const viewport = getLogicalViewport(this.scale);
     return resolveViewportZoomScale(
-      camera.width / dpr,
-      camera.height / dpr,
+      viewport.width,
+      viewport.height,
       gameConfig.camera.designWidth,
       gameConfig.camera.designHeight,
       gameConfig.camera.minViewportScale,

@@ -607,7 +607,7 @@ export class UIScene extends Phaser.Scene {
     this.eventBannerSubtitle = this.add
       .text(0, 12, '', {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '10px',
+        fontSize: '11px',
         fontStyle: '600',
         color: UI_THEME.textSecondary,
         resolution: dpr,
@@ -646,7 +646,7 @@ export class UIScene extends Phaser.Scene {
     this.bossBarText = this.add
       .text(centerX, bossY + 7, '', {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '10px',
+        fontSize: '11px',
         fontStyle: '600',
         color: UI_THEME.textPrimary,
         stroke: UI_THEME.voidBgHex,
@@ -921,7 +921,7 @@ export class UIScene extends Phaser.Scene {
     const keyLabel = this.add
       .text(0, size * 0.32, '[E]', {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '9px',
+        fontSize: '11px',
         fontStyle: '700',
         color: UI_THEME.goldBrightHex,
         resolution: dpr,
@@ -1078,7 +1078,7 @@ export class UIScene extends Phaser.Scene {
     const body = this.add
       .text(0, 8, 'Pulsa [E] o toca aquí para desatar\nuna onda devastadora', {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '10px',
+        fontSize: '11px',
         color: UI_THEME.textSecondary,
         align: 'center',
         resolution: dpr,
@@ -2090,26 +2090,17 @@ export class UIScene extends Phaser.Scene {
     return [createUpgradeMedallion(this, 0, y, size, icon, accentColor)];
   }
 
-  private refreshCardFocusVisuals(animateScale = true): void {
+  private refreshCardFocusVisuals(_animateScale = false): void {
     for (let i = 0; i < this.cardVisuals.length; i += 1) {
       const card = this.cardVisuals[i];
       const isFocused = i === this.focusedCardIndex;
-      const targetScale = isFocused ? 1.03 : 1;
+      // Focus is expressed with the border, never a resting scale: scaling a
+      // card by 1.03 resamples every glyph inside it.
       card.paint(isFocused);
       card.container.setAlpha(1);
       card.scaleTween?.stop();
-      if (animateScale) {
-        this.tweens.killTweensOf(card.container);
-        card.scaleTween = this.tweens.add({
-          targets: card.container,
-          scaleX: targetScale,
-          scaleY: targetScale,
-          duration: 140,
-          ease: UI_EASE,
-        });
-      } else {
-        card.container.setScale(targetScale);
-      }
+      this.tweens.killTweensOf(card.container);
+      card.container.setScale(1);
     }
 
     const activeCard = this.cardVisuals[this.focusedCardIndex];
@@ -3611,7 +3602,7 @@ export class UIScene extends Phaser.Scene {
     const detailText = this.add
       .text(0, 9, detail, {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '9px',
+        fontSize: '11px',
         color: UI_THEME.textMuted,
         resolution: getRenderDpr(),
       })

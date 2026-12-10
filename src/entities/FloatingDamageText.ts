@@ -9,6 +9,8 @@ export class FloatingDamageText {
   public active = false;
 
   private readonly text: Phaser.GameObjects.Text;
+  private readonly baseResolution = getRenderDpr();
+  private resolution = getRenderDpr();
   private x = 0;
   private y = 0;
   private vx = 0;
@@ -27,12 +29,26 @@ export class FloatingDamageText {
         color: '#fde047',
         stroke: '#090d16',
         strokeThickness: 3,
-        resolution: getRenderDpr(),
+        resolution: this.baseResolution,
       })
       .setOrigin(0.5)
       .setDepth(25)
       .setActive(false)
       .setVisible(false);
+  }
+
+  /**
+   * Matches the glyph atlas to the real world zoom. The camera scales the world
+   * by `dpr * viewportScale * tacticalZoom` (up to ~2.2x on 1080p), so a text
+   * rasterised at the screen dpr alone would be magnified and look soft.
+   */
+  public setCameraZoom(zoom: number): void {
+    const target = Math.min(3, Math.max(this.baseResolution, Math.round(zoom * 4) / 4));
+    if (Math.abs(target - this.resolution) < 0.2) {
+      return;
+    }
+    this.resolution = target;
+    this.text.setResolution(target);
   }
 
   public spawn(

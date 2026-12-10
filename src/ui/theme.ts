@@ -6,9 +6,29 @@ export const UI_FONTS = {
 } as const;
 
 export const UI_EASE = 'Cubic.easeOut';
-export const MAX_RENDER_DPR = 2;
 
-/** Returns display pixel ratio strictly capped at 2 to prevent 9x GPU fill-rate overload on 3x phones. */
+const DEFAULT_MAX_RENDER_DPR = 2;
+const HARD_MAX_RENDER_DPR = 3;
+
+/**
+ * Render cap in device pixels per CSS pixel. The default stays at 2 because the
+ * fill-rate budget on 3x phones was the limiting factor; `?renderDpr=3` opts in
+ * per device when the panel can afford the extra pixels.
+ */
+export const MAX_RENDER_DPR = resolveMaxRenderDpr();
+
+function resolveMaxRenderDpr(): number {
+  if (typeof window === 'undefined') {
+    return DEFAULT_MAX_RENDER_DPR;
+  }
+  const override = Number(new URLSearchParams(window.location.search).get('renderDpr'));
+  if (!Number.isFinite(override) || override <= 0) {
+    return DEFAULT_MAX_RENDER_DPR;
+  }
+  return Math.min(HARD_MAX_RENDER_DPR, Math.max(1, override));
+}
+
+/** Returns display pixel ratio capped by MAX_RENDER_DPR to keep the GPU fill rate in budget. */
 export function getRenderDpr(): number {
   if (typeof window === 'undefined') {
     return 1;
@@ -20,25 +40,55 @@ export function getRenderDpr(): number {
   return Math.min(raw, MAX_RENDER_DPR);
 }
 
-/** Returns CSS logical viewport dimensions derived from Phaser scale buffer size and active DPR. */
+/**
+ * Integer CSS box plus the backing-store size for it. The canvas CSS size is
+ * always a whole number of CSS pixels and the buffer is `css * dpr`, so the UI
+ * camera never sits on a subpixel offset that would resample every glyph.
+ */
+export function computeCanvasBuffer(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+): { cssWidth: number; cssHeight: number; bufferWidth: number; bufferHeight: number; zoom: number } {
+  const width = Math.max(1, Math.round(cssWidth));
+  const height = Math.max(1, Math.round(cssHeight));
+  const bufferWidth = Math.max(1, Math.round(width * dpr));
+  const bufferHeight = Math.max(1, Math.round(height * dpr));
+  return {
+    cssWidth: width,
+    cssHeight: height,
+    bufferWidth,
+    bufferHeight,
+    zoom: width / bufferWidth,
+  };
+}
+
+/** Returns CSS logical viewport dimensions derived from the buffer and its CSS zoom. */
 export function getLogicalViewport(
   scale: Phaser.Scale.ScaleManager,
   dpr = getRenderDpr(),
 ): { width: number; height: number; dpr: number } {
+  const zoom = scale.zoom > 0 ? scale.zoom : 1 / dpr;
   return {
-    width: Math.max(1, Math.round(scale.width / dpr)),
-    height: Math.max(1, Math.round(scale.height / dpr)),
+    width: Math.max(1, Math.round(scale.width * zoom)),
+    height: Math.max(1, Math.round(scale.height * zoom)),
     dpr,
   };
 }
 
-/** Syncs a fixed UI camera zoom and scroll offset so logical CSS coordinates map crisply onto HiDPI buffers. */
+/**
+ * Syncs a fixed UI camera zoom and scroll offset so logical CSS coordinates map
+ * crisply onto HiDPI buffers. `roundPixels` snaps each label to a whole device
+ * pixel: with fractional layouts (half of an odd width, centred copy) the glyph
+ * atlas would otherwise be sampled between texels.
+ */
 export function syncUiCameraForDpr(
   scene: Phaser.Scene,
 ): { width: number; height: number; dpr: number } {
   const viewport = getLogicalViewport(scene.scale);
   const cam = scene.cameras?.main;
   if (cam) {
+    cam.roundPixels = true;
     cam.setZoom(viewport.dpr);
     cam.setScroll(
       -(viewport.width * (viewport.dpr - 1)) / 2,
