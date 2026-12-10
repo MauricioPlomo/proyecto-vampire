@@ -42,7 +42,15 @@ import {
   getBossAdjustedSpawnInterval,
 } from '../src/core/waveScaling';
 import type { MetaUpgradeConfig, UpgradeConfig, UpgradesDataConfig } from '../src/core/types';
-import { arcanasData, charactersData, erasData, gameConfig } from '../src/config';
+import { computeNovaSpearCount, findDensestCluster } from '../src/core/weaponMath';
+import {
+  arcanasData,
+  charactersData,
+  erasData,
+  gameConfig,
+  upgradesData,
+  weaponsConfig,
+} from '../src/config';
 import { EraSystem } from '../src/systems/EraSystem';
 import {
   DEFAULT_USER_SETTINGS,
@@ -1084,6 +1092,87 @@ describe('character unlocks', () => {
     const waveSave = new SaveSystem(waveStorage, 'wave-unlock');
     waveSave.recordEndlessWave(3);
     expect(waveSave.isCharacterUnlocked('technomancer')).toBe(true);
+  });
+});
+
+describe('spectacle weapons', () => {
+  it('configures one high-impact weapon per era', () => {
+    const spear = weaponsConfig.flint_spear;
+    expect(spear.kind).toBe('nova');
+    expect(spear.novaCount).toBe(8);
+    expect(spear.pierce).toBe(3);
+    expect(spear.keepTextureColor).toBe(true);
+
+    const rain = weaponsConfig.arrow_rain;
+    expect(rain.kind).toBe('rain');
+    expect(rain.rainArrows).toBe(14);
+    expect(rain.rainTelegraphMs).toBe(350);
+    expect(rain.splashRadius).toBeGreaterThan(0);
+
+    const missiles = weaponsConfig.micro_missiles;
+    expect(missiles.kind).toBe('missiles');
+    expect(missiles.missileCount).toBe(6);
+    expect(missiles.homingTurnRate).toBeGreaterThan(0);
+    expect(missiles.splashRadius).toBeGreaterThan(0);
+  });
+
+  it('grows the spear nova from 8 to 12 spears with projectile upgrades', () => {
+    expect(computeNovaSpearCount(8, 0)).toBe(8);
+    expect(computeNovaSpearCount(8, 1)).toBe(10);
+    expect(computeNovaSpearCount(8, 2)).toBe(12);
+    expect(computeNovaSpearCount(8, 9)).toBe(12);
+  });
+
+  it('picks the densest enemy cluster for the arrow rain', () => {
+    const cluster = findDensestCluster(
+      [
+        { x: 100, y: 100 },
+        { x: 112, y: 104 },
+        { x: 96, y: 118 },
+        { x: 420, y: 380 },
+      ],
+      96,
+    );
+    expect(cluster?.x).toBe(100);
+    expect(cluster?.y).toBe(100);
+    expect(findDensestCluster([], 96)).toBeNull();
+  });
+
+  it('unlocks each spectacle weapon only in its own era', () => {
+    const upgrade = (id: string) => {
+      const found = upgradesData.upgrades.find((entry) => entry.id === id);
+      if (!found) {
+        throw new Error(`Missing upgrade ${id}`);
+      }
+      return found;
+    };
+    const state = new GameState(100);
+
+    expect(state.isUpgradeEligible(upgrade('unlock_flint_spear'))).toBe(true);
+    expect(state.isUpgradeEligible(upgrade('unlock_arrow_rain'))).toBe(false);
+    expect(state.isUpgradeEligible(upgrade('unlock_micro_missiles'))).toBe(false);
+
+    state.unlockEra('medieval', 1, 'Era Medieval');
+    expect(state.isUpgradeEligible(upgrade('unlock_arrow_rain'))).toBe(true);
+    expect(state.isUpgradeEligible(upgrade('unlock_micro_missiles'))).toBe(false);
+
+    state.unlockEra('future', 2, 'Era del Futuro');
+    expect(state.isUpgradeEligible(upgrade('unlock_micro_missiles'))).toBe(true);
+  });
+
+  it('equips the unlocked spectacle weapon and stops offering its card', () => {
+    const rainUpgrade = upgradesData.upgrades.find(
+      (entry) => entry.id === 'unlock_arrow_rain',
+    );
+    if (!rainUpgrade) {
+      throw new Error('Missing unlock_arrow_rain upgrade');
+    }
+    const state = new GameState(100);
+    state.unlockEra('medieval', 1, 'Era Medieval');
+
+    state.applyUpgrade(rainUpgrade);
+    expect(state.unlockedWeapons).toContain('arrow_rain');
+    expect(state.isUpgradeEligible(rainUpgrade)).toBe(false);
   });
 });
 

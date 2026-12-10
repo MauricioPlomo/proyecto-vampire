@@ -32,7 +32,9 @@ import { LegendaryCardAura } from '../ui/LegendaryCardAura';
 import {
   createArcanaMedallion,
   createUpgradeMedallion,
+  createWeaponMedallion,
   type UpgradeStatIcon,
+  type WeaponEmblemId,
 } from '../ui/UpgradeIcons';
 import { SettingsModal } from '../ui/SettingsModal';
 import {
@@ -67,6 +69,12 @@ const EVENT_SUBTITLES: Record<RandomEventKind, string> = {
 };
 
 /** Map from card stat to the vector emblem drawn inside the level-up medallion. */
+const SPECTACLE_WEAPON_EMBLEMS: Partial<Record<string, WeaponEmblemId>> = {
+  flint_spear: 'flint_spear',
+  arrow_rain: 'arrow_rain',
+  micro_missiles: 'micro_missiles',
+};
+
 const UPGRADE_STAT_ICONS: Partial<Record<UpgradeConfig['stat'], UpgradeStatIcon>> = {
   damage: 'damage',
   fireRate: 'fireRate',
@@ -1324,11 +1332,12 @@ export class UIScene extends Phaser.Scene {
         valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textMuted,
         iconKey: visual?.textureKey ?? gameConfig.textures.circleKey,
         // Keep real weapon sprites untouched; fallbacks get the weapon colour.
-        iconTint: visual?.isCustomSprite
-          ? 0xffffff
-          : cfg
-            ? parseHexColor(cfg.color)
-            : UI_THEME.gold,
+        iconTint:
+          visual?.isCustomSprite || cfg?.keepTextureColor
+            ? 0xffffff
+            : cfg
+              ? parseHexColor(cfg.color)
+              : UI_THEME.gold,
       };
     });
 
@@ -2002,6 +2011,11 @@ export class UIScene extends Phaser.Scene {
     accentColor: number,
   ): Phaser.GameObjects.GameObject[] {
     if (upgrade.stat === 'unlockWeapon' && upgrade.weaponId) {
+      const emblem = SPECTACLE_WEAPON_EMBLEMS[upgrade.weaponId];
+      if (emblem) {
+        return [createWeaponMedallion(this, 0, y, size, emblem, accentColor)];
+      }
+
       const weapon = weaponsConfig[upgrade.weaponId];
       const visual = resolveSpriteVisual(
         this.textures,

@@ -717,7 +717,7 @@ export class MenuScene extends Phaser.Scene {
           weaponVisual?.textureKey ?? gameConfig.textures.circleKey,
         )
         .setDisplaySize(25, 25);
-      if (!weaponVisual?.isCustomSprite) {
+      if (!weaponVisual?.isCustomSprite && !weapon?.keepTextureColor) {
         weaponIcon.setTint(weapon ? parseHexColor(weapon.color) : UI_THEME.gold);
       }
 

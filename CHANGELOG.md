@@ -2,6 +2,23 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 01:40 — Tres armas espectáculo, una por era
+### Añadido
+- **Lanza de Sílex** (`flint_spear`, Era de Piedra): nova radial de 8 lanzas a 360° que sube a 10 y 12 con mejoras de proyectiles, 780 px/s, perforación 3, giro hacia su dirección de vuelo y estela de polvo. Es el arma inicial del Berserker Primitivo.
+- **Lluvia de Flechas** (`arrow_rain`, Era Medieval): localiza el grupo de enemigos más denso, dibuja un aviso circular de 350 ms en el suelo y lanza 14 flechas ardientes en picado con chispas e impacto en área de 56 px.
+- **Salva de Micro-Misiles** (`micro_missiles`, Era del Futuro): ráfaga escalonada de 6 misiles (70 ms entre lanzamientos) con giro teledirigido suave, estela alterna cian/magenta y explosión de 58 px al impactar.
+- Texturas procedurales nítidas en `BootScene` para lanza, flecha ardiente y micro-misil, con `projectileAspect` para mantener su proporción alargada.
+- SFX propios en `AudioSystem`: `playSpearNova`, `playArrowRain`, `playMissileVolley` y `playSpectacleImpact` (estallido compartido, limitado a 60 ms).
+- Medallones vectoriales `createWeaponMedallion` para las tres armas, usados en sus cartas de desbloqueo.
+- `core/weaponMath` con `computeNovaSpearCount` (8→12, tope) y `findDensestCluster` (objetivo de la lluvia), cubiertos junto a la configuración y el desbloqueo por era con 5 tests nuevos: `npm test` pasa a **64/64**.
+
+### Modificado
+- `weapons.json`: nuevos `kind` `nova`, `rain` y `missiles`, con parámetros de nova, lluvia y salva (`novaCount`, `rainArrows/rainTelegraphMs/rainRadius/rainSpread`, `missileCount/missileIntervalMs/homingTurnRate`) y `splashRadius`.
+- `upgrades.json`: cartas de desbloqueo `unlock_flint_spear` (piedra, rara), `unlock_arrow_rain` (medieval, legendaria) y `unlock_micro_missiles` (futura, legendaria).
+- `CombatSystem` gestiona el disparo radial, el aviso y la lluvia diferida, y la salva escalonada con teledirección y daño en área; los impactos comparten un presupuesto de FX (uno cada 45 ms) para no saturar el pool.
+- `FxSystem` añade `explosion` (doble anillo + escombros) y `Projectile` admite `splashRadius`, `explodeOnExpire`, `homingTurnRate`, estela propia y reorientación.
+
+
 ## 2026-12-10 01:10 — Héroe limpio, tarjetas grandes, pausa ampliada y proyectiles por era
 ### Añadido
 - Proyectiles enemigos por era: `stone_shard` (piedra dentada que gira sobre sí misma), `crossbow_bolt` (virote con punta de acero y plumas de bronce) y `plasma_dart` (dardo alargado con núcleo incandescente), con texturas generadas al arrancar, orientación por dirección y estela aditiva corta.

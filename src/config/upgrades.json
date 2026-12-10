@@ -141,6 +141,36 @@
       "eraId": "future"
     },
     {
+      "id": "unlock_flint_spear",
+      "title": "Lanza de Sílex",
+      "description": "Nova radial de 8 lanzas de piedra que atraviesan hasta 3 enemigos.",
+      "rarity": "rare",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "flint_spear",
+      "eraId": "stone"
+    },
+    {
+      "id": "unlock_arrow_rain",
+      "title": "Lluvia de Flechas",
+      "description": "Marca el grupo más denso y lo cubre con 14 flechas ardientes en área.",
+      "rarity": "legendary",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "arrow_rain",
+      "eraId": "medieval"
+    },
+    {
+      "id": "unlock_micro_missiles",
+      "title": "Salva de Micro-Misiles",
+      "description": "Seis misiles teledirigidos en ráfaga que explotan en área al impactar.",
+      "rarity": "legendary",
+      "stat": "unlockWeapon",
+      "value": 1,
+      "weaponId": "micro_missiles",
+      "eraId": "future"
+    },
+    {
       "id": "orbit_shard_rare",
       "title": "Esquirla Orbital",
       "description": "Suma una Piedra Orbital al anillo (máx. 5) y refuerza su cobertura.",

@@ -286,6 +286,119 @@ export class BootScene extends Phaser.Scene {
     }
 
     this.generateProjectileTextures();
+    this.generateSpectacleWeaponTextures();
+  }
+
+  /**
+   * High-impact weapon sprites, drawn natively at boot so the spectacle
+   * weapons need no external art and stay crisp at any zoom. All of them
+   * point towards +X, matching the pooled `Projectile` rotation.
+   */
+  private generateSpectacleWeaponTextures(): void {
+    if (!this.textures.exists('weapon-flint-spear')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const width = 48;
+      const height = 16;
+      const mid = height / 2;
+      // Wooden shaft
+      g.fillStyle(0x8b5a2b, 1);
+      g.fillRect(3, mid - 2, 30, 4);
+      g.fillStyle(0xb4783f, 1);
+      g.fillRect(3, mid - 2, 30, 1.5);
+      // Bronze binding
+      g.fillStyle(0xd9a45b, 1);
+      g.fillRect(27, mid - 3, 5, 6);
+      g.fillStyle(0x8a5a1f, 1);
+      g.fillRect(29, mid - 3, 1.5, 6);
+      // Knapped flint head
+      const head: Phaser.Types.Math.Vector2Like[] = [
+        { x: 32, y: mid - 3 },
+        { x: 40, y: mid - 5 },
+        { x: 47, y: mid },
+        { x: 40, y: mid + 5 },
+        { x: 32, y: mid + 3 },
+      ];
+      g.fillStyle(0xb9b3a6, 1);
+      g.fillPoints(head, true);
+      g.lineStyle(1.4, 0xe9e3d4, 0.95);
+      g.strokePoints(head, true);
+      g.fillStyle(0xf4efe2, 0.95);
+      g.fillTriangle(36, mid - 3, 45, mid - 1, 37, mid + 1);
+      g.fillStyle(0x6f6a5f, 0.8);
+      g.fillTriangle(34, mid + 3, 41, mid + 1, 36, mid + 1);
+      // Flint notch at the base
+      g.lineStyle(1, 0x7c6a52, 0.9);
+      g.lineBetween(6, mid - 2, 3, mid - 5);
+      g.generateTexture('weapon-flint-spear', width, height);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('weapon-flame-arrow')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const width = 46;
+      const height = 14;
+      const mid = height / 2;
+      g.fillStyle(0x7c4a21, 1);
+      g.fillRect(4, mid - 1.5, 30, 3);
+      // Dark fletching
+      g.fillStyle(0x7f1d1d, 1);
+      g.fillTriangle(3, mid, 12, mid - 5, 12, mid);
+      g.fillTriangle(3, mid, 9, mid + 5, 13, mid);
+      // Ember glow behind the tip
+      g.fillStyle(0xff9f43, 0.35);
+      g.fillCircle(34, mid, 7);
+      // Blazing head
+      const flame: Phaser.Types.Math.Vector2Like[] = [
+        { x: 30, y: mid - 3 },
+        { x: 37, y: mid - 4 },
+        { x: 45, y: mid },
+        { x: 37, y: mid + 4 },
+        { x: 30, y: mid + 3 },
+      ];
+      g.fillStyle(0xff8c1a, 1);
+      g.fillPoints(flame, true);
+      g.lineStyle(1.2, 0xffd166, 0.95);
+      g.strokePoints(flame, true);
+      g.fillStyle(0xfff3c4, 1);
+      g.fillTriangle(36, mid - 1.5, 42, mid, 36, mid + 1.5);
+      g.generateTexture('weapon-flame-arrow', width, height);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('weapon-micro-missile')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const width = 40;
+      const height = 14;
+      const mid = height / 2;
+      // Exhaust glow
+      g.fillStyle(0x22d3ee, 0.3);
+      g.fillEllipse(5, mid, 12, 8);
+      // Hull
+      g.fillStyle(0xdbeafe, 1);
+      g.fillRoundedRect(8, mid - 3, 20, 6, 2.5);
+      g.fillStyle(0x93c5fd, 1);
+      g.fillRect(8, mid + 0.5, 20, 2.5);
+      // Magenta warhead
+      const warhead: Phaser.Types.Math.Vector2Like[] = [
+        { x: 27, y: mid - 3.5 },
+        { x: 33, y: mid - 2 },
+        { x: 38, y: mid },
+        { x: 33, y: mid + 2 },
+        { x: 27, y: mid + 3.5 },
+      ];
+      g.fillStyle(0xe879f9, 1);
+      g.fillPoints(warhead, true);
+      g.lineStyle(1, 0xf5d0fe, 0.9);
+      g.strokePoints(warhead, true);
+      // Fins
+      g.fillStyle(0x22d3ee, 1);
+      g.fillTriangle(10, mid - 3, 8, mid - 7, 15, mid - 3);
+      g.fillTriangle(10, mid + 3, 8, mid + 7, 15, mid + 3);
+      g.fillStyle(0xffffff, 0.95);
+      g.fillCircle(24, mid, 1.4);
+      g.generateTexture('weapon-micro-missile', width, height);
+      g.destroy();
+    }
   }
 
   /**

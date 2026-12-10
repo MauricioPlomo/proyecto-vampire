@@ -356,7 +356,14 @@ export interface EnemyConfig {
   bossAbilityIntervalMs?: number;
 }
 
-export type WeaponKind = 'projectile' | 'orbit' | 'aura' | 'chain';
+export type WeaponKind =
+  | 'projectile'
+  | 'orbit'
+  | 'aura'
+  | 'chain'
+  | 'nova'
+  | 'rain'
+  | 'missiles';
 
 export interface WeaponConfig {
   id: string;
@@ -384,6 +391,25 @@ export interface WeaponConfig {
   /** Chain weapons: extra jumps and jump search radius. */
   chainCount?: number;
   chainRange?: number;
+  /** Nova weapons: spears fired at once in a full 360° ring. */
+  novaCount?: number;
+  /** Arrow rain: arrows per volley, telegraph delay and impact spread. */
+  rainArrows?: number;
+  rainTelegraphMs?: number;
+  rainRadius?: number;
+  rainSpread?: number;
+  /** Missile salvo: staggered homing shots and their turn rate (rad/s). */
+  missileCount?: number;
+  missileIntervalMs?: number;
+  homingTurnRate?: number;
+  /** Area damage dealt where the projectile lands (0 disables it). */
+  splashRadius?: number;
+  /** Procedural trail size in pixels for high-impact weapons. */
+  trailSize?: number;
+  /** Keep the generated texture colours instead of tinting with `color`. */
+  keepTextureColor?: boolean;
+  /** Width/height ratio of elongated weapon sprites (spears, arrows, missiles). */
+  projectileAspect?: number;
 }
 
 /** A permanent weapon evolution unlocked by owning both ingredients. */

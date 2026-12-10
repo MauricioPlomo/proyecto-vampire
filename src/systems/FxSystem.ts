@@ -232,6 +232,25 @@ export class FxSystem {
     });
   }
 
+  /**
+   * Compact area-impact blast for arrows and micro-missiles: one shock ring,
+   * one hot core ring and a small debris burst. Uses the existing pools, so a
+   * full arrow volley never allocates and stays at 60 FPS.
+   */
+  public explosion(x: number, y: number, radius: number, color: number): void {
+    this.ring(x, y, radius, color, 300, 3.5);
+    this.ring(x, y, radius * 0.55, 0xfff3c4, 190, 2);
+    this.burst(x, y, 9, color, {
+      speedMin: 80,
+      speedMax: 300,
+      sizeMin: 2,
+      sizeMax: 6,
+      lifeMs: 300,
+      drag: 3,
+      gravity: 40,
+    });
+  }
+
   /** Lingering additive trail behind a fast projectile. */
   public trail(x: number, y: number, color: number, size = 6): void {
     const particle = this.acquire();

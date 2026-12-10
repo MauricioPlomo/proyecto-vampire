@@ -12,6 +12,9 @@ interface Point2D {
 }
 
 /** Stats that get a vector emblem on the level-up cards (weapons use their sprite). */
+/** Spectacle weapons with a dedicated vector crest on their unlock card. */
+export type WeaponEmblemId = 'flint_spear' | 'arrow_rain' | 'micro_missiles';
+
 export type UpgradeStatIcon =
   | 'damage'
   | 'fireRate'
@@ -86,6 +89,35 @@ export function createUpgradeMedallion(
  * Class medallion for the hero cards: same forged octagon as the rest of the
  * UI, with one distinct vector crest per archetype (no emojis).
  */
+export function createWeaponMedallion(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  size: number,
+  weapon: WeaponEmblemId,
+  accentColor: number,
+): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics({ x, y });
+  const r = size * 0.5;
+
+  drawOctagonFrame(gfx, r, accentColor);
+
+  const emblemScale = r * 0.58;
+  switch (weapon) {
+    case 'flint_spear':
+      drawFlintSpearEmblem(gfx, emblemScale);
+      break;
+    case 'arrow_rain':
+      drawArrowRainEmblem(gfx, emblemScale);
+      break;
+    case 'micro_missiles':
+      drawMicroMissileEmblem(gfx, emblemScale);
+      break;
+  }
+
+  return gfx;
+}
+
 export function createClassEmblem(
   scene: Phaser.Scene,
   x: number,
@@ -868,6 +900,85 @@ function drawReticleEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
   gfx.lineBetween(0, s * 0.4, 0, s * 0.72);
   gfx.fillStyle(0xf59e0b, 0.95);
   gfx.fillCircle(0, 0, Math.max(1.4, s * 0.14));
+}
+
+/** Lanza de Sílex: a knapped flint spear with bronze binding. */
+function drawFlintSpearEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.lineStyle(Math.max(1.5, s * 0.12), 0x8b5a2b, 1);
+  gfx.lineBetween(-s * 0.86, s * 0.86, s * 0.66, -s * 0.66);
+
+  gfx.fillStyle(0xd9a45b, 1);
+  gfx.fillCircle(s * 0.3, -s * 0.3, Math.max(1.4, s * 0.12));
+
+  const head: Point2D[] = [
+    { x: s * 0.55, y: -s * 0.55 },
+    { x: s * 0.62, y: -s * 1.02 },
+    { x: s * 1.05, y: -s * 0.6 },
+    { x: s * 0.72, y: -s * 0.42 },
+  ];
+  gfx.fillStyle(0xc9c3b5, 1);
+  gfx.fillPoints(head, true);
+  gfx.lineStyle(1.2, 0xf4efe2, 0.95);
+  gfx.strokePoints(head, true);
+  gfx.fillStyle(0xf4efe2, 0.9);
+  gfx.fillTriangle(s * 0.62, -s * 0.95, s * 0.98, -s * 0.62, s * 0.7, -s * 0.55);
+  gfx.fillStyle(0x6f6a5f, 0.8);
+  gfx.fillTriangle(s * 0.58, -s * 0.58, s * 0.74, -s * 0.45, s * 0.66, -s * 0.72);
+}
+
+/** Lluvia de Flechas: three flaming arrows falling into a marked zone. */
+function drawArrowRainEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const arrows: Point2D[] = [
+    { x: -s * 0.52, y: -s * 0.5 },
+    { x: 0, y: -s * 0.78 },
+    { x: s * 0.52, y: -s * 0.5 },
+  ];
+
+  for (let i = 0; i < arrows.length; i += 1) {
+    const { x, y } = arrows[i];
+    gfx.lineStyle(Math.max(1.3, s * 0.09), 0xffd166, 1);
+    gfx.lineBetween(x, y, x, s * 0.4);
+    gfx.fillStyle(0xff8c1a, 1);
+    gfx.fillTriangle(x - s * 0.15, s * 0.34, x + s * 0.15, s * 0.34, x, s * 0.72);
+    gfx.lineStyle(1, 0xfff3c4, 0.9);
+    gfx.strokeTriangle(x - s * 0.15, s * 0.34, x + s * 0.15, s * 0.34, x, s * 0.72);
+    gfx.fillStyle(0x7f1d1d, 1);
+    gfx.fillTriangle(x, y, x - s * 0.13, y + s * 0.16, x, y + s * 0.1);
+    gfx.fillTriangle(x, y, x + s * 0.13, y + s * 0.16, x, y + s * 0.1);
+  }
+
+  gfx.lineStyle(1.2, 0xffb347, 0.75);
+  gfx.strokeEllipse(0, s * 0.76, s * 1.5, s * 0.34);
+}
+
+/** Salva de Micro-Misiles: a homing missile over its curved pursuit arc. */
+function drawMicroMissileEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.lineStyle(1.4, 0x22d3ee, 0.9);
+  gfx.beginPath();
+  gfx.arc(-s * 0.2, s * 0.2, s * 0.82, -1.15, 0.95);
+  gfx.strokePath();
+
+  gfx.fillStyle(0xffd166, 0.9);
+  gfx.fillTriangle(-s * 0.14, s * 0.5, s * 0.14, s * 0.5, 0, s * 0.98);
+
+  gfx.fillStyle(0xdbeafe, 1);
+  gfx.fillRoundedRect(-s * 0.23, -s * 0.38, s * 0.46, s * 0.94, s * 0.15);
+  gfx.fillStyle(0x93c5fd, 1);
+  gfx.fillRect(-s * 0.23, s * 0.02, s * 0.46, s * 0.16);
+
+  gfx.fillStyle(0xe879f9, 1);
+  gfx.fillTriangle(-s * 0.23, -s * 0.38, s * 0.23, -s * 0.38, 0, -s * 0.94);
+  gfx.lineStyle(1, 0xf5d0fe, 0.9);
+  gfx.strokeTriangle(-s * 0.23, -s * 0.38, s * 0.23, -s * 0.38, 0, -s * 0.94);
+
+  gfx.fillStyle(0x22d3ee, 1);
+  gfx.fillTriangle(-s * 0.23, s * 0.18, -s * 0.52, s * 0.58, -s * 0.23, s * 0.52);
+  gfx.fillTriangle(s * 0.23, s * 0.18, s * 0.52, s * 0.58, s * 0.23, s * 0.52);
+
+  gfx.fillStyle(0xffffff, 0.9);
+  gfx.fillCircle(-s * 0.34, -s * 0.6, Math.max(1.2, s * 0.08));
+  gfx.fillStyle(0x22d3ee, 0.9);
+  gfx.fillCircle(s * 0.58, -s * 0.56, Math.max(1.2, s * 0.08));
 }
 
 /** Carga de Ulti: a charged core with eight rays. */

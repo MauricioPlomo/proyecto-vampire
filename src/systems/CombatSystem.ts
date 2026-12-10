@@ -23,6 +23,7 @@ import {
 } from '../core/orbitMotion';
 import { ENEMY_PROJECTILE_VISUALS } from '../core/projectileStyles';
 import { computeUltimateDamage, computeUltimateKnockback } from '../core/ultimate';
+import { computeNovaSpearCount, findDensestCluster } from '../core/weaponMath';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
 import type {
@@ -70,6 +71,21 @@ interface BossZone {
 interface BossHazard extends BossZone {
   untilMs: number;
   nextTickMs: number;
+  damage: number;
+}
+
+interface PendingMissile {
+  remainingMs: number;
+  weapon: WeaponConfig;
+  damage: number;
+  index: number;
+}
+
+interface PendingRain {
+  remainingMs: number;
+  x: number;
+  y: number;
+  weapon: WeaponConfig;
   damage: number;
 }
 
@@ -130,6 +146,10 @@ export class CombatSystem {
 
   private readonly nearbyBuffer: Enemy[] = [];
   private readonly nearbyPropBuffer: BreakableProp[] = [];
+  private readonly splashBuffer: Enemy[] = [];
+  private readonly rainCandidates: { x: number; y: number }[] = [];
+  private readonly pendingMissiles: PendingMissile[] = [];
+  private readonly pendingRains: PendingRain[] = [];
   private readonly orbitalPropHits: BreakableProp[] = [];
   private readonly weaponCooldowns = new Map<string, number>();
   private readonly orbitSprites = new Map<string, Phaser.GameObjects.Sprite[]>();
@@ -140,6 +160,7 @@ export class CombatSystem {
   private elapsedMs = 0;
   private trailAccumulatorMs = 0;
   private orbitTrailAccumulatorMs = 0;
+  private explosionFxCooldownMs = 0;
 
   constructor(deps: CombatSystemDeps) {
     this.scene = deps.scene;
@@ -169,6 +190,7 @@ export class CombatSystem {
     this.updateBossHazards(player);
     this.updateOrbitWeapons(dtMs, player);
     this.updateAutoFire(dtMs, player);
+    this.updateSpectacleWeapons(dtMs, player);
     this.updateProjectiles(dtSeconds, dtMs, player);
     this.sweepDeadEnemies();
     this.sweepBrokenProps();
@@ -244,6 +266,11 @@ export class CombatSystem {
     this.weaponCooldowns.clear();
     this.nearbyBuffer.length = 0;
     this.nearbyPropBuffer.length = 0;
+    this.splashBuffer.length = 0;
+    this.rainCandidates.length = 0;
+    this.pendingMissiles.length = 0;
+    this.pendingRains.length = 0;
+    this.explosionFxCooldownMs = 0;
     this.orbitalPropHits.length = 0;
     this.orbitHitUntil.clear();
     this.bossStates.clear();
@@ -964,6 +991,40 @@ export class CombatSystem {
         continue;
       }
 
+      if (kind === 'nova') {
+        if (!this.spatialGrid.findNearest(player.x, player.y, weaponConfig.range)) {
+          this.weaponCooldowns.set(weaponId, 0);
+          continue;
+        }
+        this.fireNova(weaponConfig, player);
+        this.audioSystem?.playSpearNova();
+        player.playShootPulse();
+        this.weaponCooldowns.set(weaponId, cooldownPeriod);
+        continue;
+      }
+
+      if (kind === 'rain') {
+        if (!this.fireArrowRain(weaponConfig, player)) {
+          this.weaponCooldowns.set(weaponId, 0);
+          continue;
+        }
+        this.audioSystem?.playArrowRain();
+        this.weaponCooldowns.set(weaponId, cooldownPeriod);
+        continue;
+      }
+
+      if (kind === 'missiles') {
+        if (!this.spatialGrid.findNearest(player.x, player.y, weaponConfig.range)) {
+          this.weaponCooldowns.set(weaponId, 0);
+          continue;
+        }
+        this.queueMissileSalvo(weaponConfig);
+        this.audioSystem?.playMissileVolley();
+        player.playShootPulse();
+        this.weaponCooldowns.set(weaponId, cooldownPeriod);
+        continue;
+      }
+
       const target: SpatialEntity | null =
         this.spatialGrid.findNearest(
           player.x,
@@ -1031,6 +1092,228 @@ export class CombatSystem {
         projectile.bouncesLeft = bounces;
       }
     }
+  }
+
+  /** Flint Spear: a full 360° ring of fast stone spears with dust trails. */
+  private fireNova(weaponConfig: WeaponConfig, player: Player): void {
+    const count = computeNovaSpearCount(
+      weaponConfig.novaCount ?? 8,
+      this.gameState.extraProjectiles,
+    );
+    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const bonusPierce = this.gameState.bonusPierce;
+    const bounces = this.gameState.hasArcana('seismic_bounce') ? 1 : 0;
+    const color = parseHexColor(weaponConfig.color);
+    const baseAngle = Math.random() * TAU;
+
+    for (let i = 0; i < count; i += 1) {
+      const projectile = this.projectilePool.acquire();
+      if (!projectile) {
+        break;
+      }
+      const angle = baseAngle + (TAU * i) / count;
+      projectile.spawn(
+        player.x,
+        player.y,
+        Math.cos(angle),
+        Math.sin(angle),
+        weaponConfig,
+        bonusPierce,
+      );
+      projectile.damage = damage;
+      projectile.bouncesLeft = bounces;
+    }
+
+    this.fxSystem?.ring(player.x, player.y, 58, color, 220, 2);
+    this.fxSystem?.muzzleFlash(player.x, player.y, baseAngle, color);
+  }
+
+  /** Arrow Rain: marks the densest cluster and schedules the volley. */
+  private fireArrowRain(weaponConfig: WeaponConfig, player: Player): boolean {
+    this.spatialGrid.queryCircle(
+      player.x,
+      player.y,
+      Math.min(weaponConfig.range, 520),
+      this.nearbyBuffer,
+    );
+    this.rainCandidates.length = 0;
+    const maxCandidates = Math.min(this.nearbyBuffer.length, 40);
+    for (let i = 0; i < maxCandidates; i += 1) {
+      const enemy = this.nearbyBuffer[i];
+      if (enemy.active) {
+        this.rainCandidates.push({ x: enemy.x, y: enemy.y });
+      }
+    }
+
+    const cluster = findDensestCluster(this.rainCandidates, weaponConfig.rainRadius ?? 96);
+    if (!cluster) {
+      return false;
+    }
+
+    const telegraphMs = weaponConfig.rainTelegraphMs ?? 350;
+    this.pendingRains.push({
+      remainingMs: telegraphMs,
+      x: cluster.x,
+      y: cluster.y,
+      weapon: weaponConfig,
+      damage: weaponConfig.damage * this.gameState.getDamageMultiplier(),
+    });
+    this.fxSystem?.ring(
+      cluster.x,
+      cluster.y,
+      weaponConfig.rainRadius ?? 96,
+      parseHexColor(weaponConfig.color),
+      telegraphMs,
+      2.4,
+    );
+    return true;
+  }
+
+  /** Queues the staggered micro-missile salvo; each shot homes on launch. */
+  private queueMissileSalvo(weaponConfig: WeaponConfig): void {
+    const count = Math.max(1, weaponConfig.missileCount ?? 6);
+    const intervalMs = Math.max(30, weaponConfig.missileIntervalMs ?? 70);
+    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    for (let i = 0; i < count; i += 1) {
+      this.pendingMissiles.push({
+        remainingMs: i * intervalMs,
+        weapon: weaponConfig,
+        damage,
+        index: i,
+      });
+    }
+  }
+
+  /** Advances the telegraph and staggered launch timers of both spectacles. */
+  private updateSpectacleWeapons(dtMs: number, player: Player): void {
+    for (let i = this.pendingRains.length - 1; i >= 0; i -= 1) {
+      const pending = this.pendingRains[i];
+      pending.remainingMs -= dtMs;
+      if (pending.remainingMs > 0) {
+        continue;
+      }
+      this.spawnArrowVolley(pending);
+      this.pendingRains.splice(i, 1);
+    }
+
+    for (let i = this.pendingMissiles.length - 1; i >= 0; i -= 1) {
+      const pending = this.pendingMissiles[i];
+      pending.remainingMs -= dtMs;
+      if (pending.remainingMs > 0) {
+        continue;
+      }
+      this.launchMissile(pending, player);
+      this.pendingMissiles.splice(i, 1);
+    }
+  }
+
+  /** Drops the 14 flaming arrows from above the marked ground zone. */
+  private spawnArrowVolley(pending: PendingRain): void {
+    const weapon = pending.weapon;
+    const arrows = Math.max(1, weapon.rainArrows ?? 14);
+    const spread = Math.max(24, weapon.rainSpread ?? 88);
+    const fallHeight = Math.max(180, weapon.projectileSpeed * (weapon.lifetimeMs / 1000));
+    const color = parseHexColor(weapon.color);
+    const bonusPierce = this.gameState.bonusPierce;
+
+    for (let i = 0; i < arrows; i += 1) {
+      const projectile = this.projectilePool.acquire();
+      if (!projectile) {
+        break;
+      }
+      const angle = (TAU * i) / arrows + Math.random() * 0.4;
+      const distance = Math.sqrt(Math.random()) * spread;
+      projectile.spawn(
+        pending.x + Math.cos(angle) * distance,
+        pending.y + Math.sin(angle) * distance - fallHeight,
+        0,
+        1,
+        weapon,
+        bonusPierce,
+      );
+      projectile.damage = pending.damage;
+      projectile.explodeOnExpire = true;
+      projectile.trailColor = color;
+    }
+
+    this.fxSystem?.ring(pending.x, pending.y, spread, color, 320, 3);
+    this.fxSystem?.hitSpark(pending.x, pending.y, color, 0, 0);
+  }
+
+  /** Launches one homing micro-missile with an alternating cyan/magenta trail. */
+  private launchMissile(pending: PendingMissile, player: Player): void {
+    const weapon = pending.weapon;
+    const projectile = this.projectilePool.acquire();
+    if (!projectile) {
+      return;
+    }
+
+    const target = this.spatialGrid.findNearest(player.x, player.y, weapon.range);
+    const baseAngle = target
+      ? Math.atan2(target.y - player.y, target.x - player.x)
+      : Math.random() * TAU;
+    const angle = baseAngle + (Math.random() - 0.5) * 1.1;
+
+    projectile.spawn(
+      player.x,
+      player.y,
+      Math.cos(angle),
+      Math.sin(angle),
+      weapon,
+      this.gameState.bonusPierce,
+    );
+    projectile.damage = pending.damage;
+    projectile.homingTurnRate = weapon.homingTurnRate ?? 5.5;
+    projectile.explodeOnExpire = true;
+    projectile.trailColor = pending.index % 2 === 0 ? 0x22d3ee : 0xe879f9;
+    this.fxSystem?.muzzleFlash(player.x, player.y, angle, parseHexColor(weapon.color));
+  }
+
+  /** Soft homing: turns a missile towards the nearest enemy at a capped rate. */
+  private steerHomingProjectile(projectile: Projectile, dtSeconds: number): void {
+    const target = this.spatialGrid.findNearest(projectile.x, projectile.y, 420);
+    if (!target) {
+      return;
+    }
+    const current = Math.atan2(projectile.dirY, projectile.dirX);
+    const desired = Math.atan2(target.y - projectile.y, target.x - projectile.x);
+    const delta = shortestAngleDelta(current, desired);
+    const maxTurn = projectile.homingTurnRate * dtSeconds;
+    const next = current + Math.max(-maxTurn, Math.min(maxTurn, delta));
+    projectile.setDirection(Math.cos(next), Math.sin(next));
+  }
+
+  /** Area damage where an arrow or missile lands, excluding the direct hit. */
+  private explodeProjectile(projectile: Projectile, primary: SpatialEntity | null): void {
+    const radius = projectile.splashRadius;
+    if (radius <= 0) {
+      return;
+    }
+    const color = parseHexColor(projectile.color);
+    this.spatialGrid.queryCircle(projectile.x, projectile.y, radius, this.splashBuffer);
+    for (let i = 0; i < this.splashBuffer.length; i += 1) {
+      const enemy = this.splashBuffer[i];
+      if (!enemy.active || enemy === primary) {
+        continue;
+      }
+      const dir = normalizeVector(enemy.x - projectile.x, enemy.y - projectile.y);
+      this.applyEnemyDamage(enemy, projectile.damage * 0.7, projectile.color, dir.x, dir.y, 90);
+    }
+    this.spawnAreaImpactFx(projectile.x, projectile.y, radius, color);
+  }
+
+  /**
+   * Full blast FX for the first impact of a frame, sparks for the rest, so a
+   * 14-arrow volley never floods the 200-particle FX pool.
+   */
+  private spawnAreaImpactFx(x: number, y: number, radius: number, color: number): void {
+    if (this.explosionFxCooldownMs > 0) {
+      this.fxSystem?.hitSpark(x, y, color, 0, 0);
+      return;
+    }
+    this.explosionFxCooldownMs = 45;
+    this.fxSystem?.explosion(x, y, radius, color);
+    this.audioSystem?.playSpectacleImpact();
   }
 
   /** Sobrecarga Vital: a full heal releases a purple damage nova. */
@@ -1326,16 +1609,37 @@ export class CombatSystem {
     if (emitTrail) {
       this.trailAccumulatorMs = 0;
     }
+    this.explosionFxCooldownMs = Math.max(0, this.explosionFxCooldownMs - dtMs);
+    // Hard cap on trail particles per emission tick: the spectacle weapons can
+    // put 30+ projectiles in the air and must never starve the FX pool.
+    const trailBudget = 8;
+    let trailsThisTick = 0;
 
     for (let i = activeProjectiles.length - 1; i >= 0; i -= 1) {
       const projectile = activeProjectiles[i];
       if (!projectile.update(dtSeconds, dtMs)) {
+        // Arrows and missiles detonate where they land, even on a miss.
+        if (projectile.explodeOnExpire && projectile.splashRadius > 0) {
+          this.explodeProjectile(projectile, null);
+        }
         this.projectilePool.releaseAt(i);
         continue;
       }
 
-      if (emitTrail && activeProjectiles.length <= 80) {
-        this.fxSystem?.trail(projectile.x, projectile.y, parseHexColor(projectile.color), 5);
+      if (emitTrail && activeProjectiles.length <= 96 && trailsThisTick < trailBudget) {
+        trailsThisTick += 1;
+        this.fxSystem?.trail(
+          projectile.x,
+          projectile.y,
+          projectile.trailColor >= 0
+            ? projectile.trailColor
+            : parseHexColor(projectile.color),
+          projectile.trailSize,
+        );
+      }
+
+      if (projectile.homingTurnRate > 0) {
+        this.steerHomingProjectile(projectile, dtSeconds);
       }
 
       // Rebote Sísmico bounces once off the camera border before expiring.
@@ -1365,6 +1669,9 @@ export class CombatSystem {
           projectile.bouncesLeft -= 1;
           projectile.bounce('both', projectile.radius * 3);
         } else {
+          if (projectile.explodeOnExpire && projectile.splashRadius > 0) {
+            this.explodeProjectile(projectile, null);
+          }
           this.projectilePool.releaseAt(i);
           continue;
         }
@@ -1414,6 +1721,14 @@ export class CombatSystem {
           projectile.dirY,
           HIT_KNOCKBACK_IMPULSE,
         );
+
+        // Arrows and missiles burst on contact instead of piercing.
+        if (projectile.splashRadius > 0) {
+          this.explodeProjectile(projectile, enemy);
+          this.projectilePool.releaseAt(i);
+          released = true;
+          break;
+        }
 
         projectile.pierceLeft -= 1;
 

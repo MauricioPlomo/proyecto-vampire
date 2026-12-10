@@ -39,6 +39,10 @@ export class AudioSystem {
   private lastPropBreakTime = -1;
   private lastKillTime = -1;
   private lastCardSelectTime = -1;
+  private lastSpearTime = -1;
+  private lastArrowRainTime = -1;
+  private lastMissileTime = -1;
+  private lastSpectacleTime = -1;
   private gemStreak = 0;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -226,6 +230,73 @@ export class AudioSystem {
     this.triggerNoiseBurst(ctx, 3400, 900, 1.4, 0.09, 0.1, now);
     this.triggerTone(ctx, 'sawtooth', 1240, 220, 0.1, 0.13, now);
     this.triggerTone(ctx, 'triangle', 620, 1240, 0.08, 0.08, now + 0.01);
+  }
+
+  /** Flint Spear nova: stone whoosh over a low wooden thump. */
+  public playSpearNova(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastSpearTime < 0.1) {
+      return;
+    }
+    this.lastSpearTime = now;
+
+    this.triggerNoiseBurst(ctx, 3200, 700, 0.9, 0.22, 0.075, now);
+    this.triggerTone(ctx, 'triangle', 380, 120, 0.2, 0.13, now);
+    this.triggerTone(ctx, 'sawtooth', 150, 70, 0.16, 0.06, now + 0.01);
+  }
+
+  /** Arrow rain: a whistling descent followed by a volley of wooden impacts. */
+  public playArrowRain(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastArrowRainTime < 0.25) {
+      return;
+    }
+    this.lastArrowRainTime = now;
+
+    this.triggerTone(ctx, 'sine', 1900, 620, 0.35, 0.09, now);
+    this.triggerNoiseBurst(ctx, 4200, 1400, 0.7, 0.3, 0.05, now);
+    for (let i = 0; i < 4; i += 1) {
+      this.triggerNoiseBurst(ctx, 1400, 380, 0.9, 0.05, 0.05, now + 0.36 + i * 0.035);
+    }
+  }
+
+  /** Micro-missile salvo: a rising saw under six staggered launch pops. */
+  public playMissileVolley(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastMissileTime < 0.3) {
+      return;
+    }
+    this.lastMissileTime = now;
+
+    this.triggerTone(ctx, 'sawtooth', 220, 900, 0.42, 0.1, now);
+    for (let i = 0; i < 6; i += 1) {
+      this.triggerTone(ctx, 'triangle', 520 + i * 60, 260, 0.09, 0.07, now + i * 0.07);
+    }
+    this.triggerNoiseBurst(ctx, 5200, 1800, 0.8, 0.32, 0.05, now + 0.02);
+  }
+
+  /** Shared area impact for arrow landings and missile explosions. */
+  public playSpectacleImpact(): void {
+    const ctx = this.readyContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    if (now - this.lastSpectacleTime < 0.06) {
+      return;
+    }
+    this.lastSpectacleTime = now;
+
+    this.triggerTone(ctx, 'sawtooth', 130, 42, 0.18, 0.16, now);
+    this.triggerNoiseBurst(ctx, 1100, 240, 0.8, 0.16, 0.08, now);
   }
 
   /** Mythic fanfare when two era weapons fuse into their evolved form. */

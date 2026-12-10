@@ -25,6 +25,13 @@ export class Projectile implements SpatialEntity {
   public color = '#fde047';
   /** Era flavour for enemy shots; null keeps the plain weapon sprite. */
   public style: EnemyProjectileStyle | null = null;
+  /** Spectacle weapons: area damage on landing and gentle homing. */
+  public splashRadius = 0;
+  public explodeOnExpire = false;
+  public homingTurnRate = 0;
+  /** Overrides the generic trail colour/size when >= 0. */
+  public trailColor = -1;
+  public trailSize = 5;
 
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly hitEnemyIds = new Set<number>();
@@ -59,6 +66,11 @@ export class Projectile implements SpatialEntity {
     this.bouncesLeft = 0;
     this.color = config.color;
     this.style = style ?? null;
+    this.splashRadius = config.splashRadius ?? 0;
+    this.homingTurnRate = style ? 0 : config.homingTurnRate ?? 0;
+    this.trailSize = config.trailSize ?? 5;
+    this.trailColor = -1;
+    this.explodeOnExpire = false;
     this.remainingLifetimeMs = config.lifetimeMs;
     this.hitEnemyIds.clear();
     this.hitPropIds.clear();
@@ -71,20 +83,31 @@ export class Projectile implements SpatialEntity {
     );
 
     const shaped = style ? ENEMY_PROJECTILE_VISUALS[style] : null;
+    const aspect = Math.max(0.2, config.projectileAspect ?? 1);
     this.spinRadPerSec = shaped?.spinRadPerSec ?? 0;
     this.sprite
       .setTexture(shaped?.textureKey ?? visual.textureKey)
       .setDisplaySize(
-        config.size * (shaped?.lengthScale ?? 1),
+        config.size * (shaped?.lengthScale ?? aspect),
         config.size * (shaped?.widthScale ?? 1),
       )
       .setPosition(x, y)
       .setRotation(Math.atan2(dirY, dirX))
       .clearTint();
-    if (!shaped && !visual.isCustomSprite) {
+    if (!shaped && !visual.isCustomSprite && !config.keepTextureColor) {
       this.sprite.setTint(parseHexColor(config.color));
     }
     this.sprite.setActive(true).setVisible(true);
+  }
+
+  /** Re-aims the projectile after a homing correction, keeping its speed. */
+  public setDirection(dirX: number, dirY: number): void {
+    this.dirX = dirX;
+    this.dirY = dirY;
+    const speed = Math.hypot(this.vx, this.vy);
+    this.vx = dirX * speed;
+    this.vy = dirY * speed;
+    this.sprite.setRotation(Math.atan2(dirY, dirX));
   }
 
   public hasHitEnemy(enemyId: number): boolean {
@@ -149,6 +172,11 @@ export class Projectile implements SpatialEntity {
     this.bouncesLeft = 0;
     this.style = null;
     this.spinRadPerSec = 0;
+    this.splashRadius = 0;
+    this.explodeOnExpire = false;
+    this.homingTurnRate = 0;
+    this.trailColor = -1;
+    this.trailSize = 5;
     this.remainingLifetimeMs = 0;
     this.hitEnemyIds.clear();
     this.hitPropIds.clear();
