@@ -2,6 +2,12 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 10:10 — Cascada de texto en las cartas de Pacto
+### Corregido
+- `UIScene.addArcanaCard`: la etiqueta `PACTO MORADO`, el nombre y la descripción se colocan ahora en cascada según la altura real de cada texto, así un nombre de dos líneas ("Imán Gravitacional") ya no pisa la etiqueta ni empuja la descripción encima del título.
+- En modo compacto el medallón, el nombre y la descripción se reducen y la descripción disminuye de tamaño (hasta 9 px) para reservar el espacio restante de la tarjeta; si aun así no cabe, se oculta en lugar de desbordar el marco.
+- Revisados "Atraer gemas…" y "Curarse al 100%…": el corte era el solape de la descripción con el título, no un artefacto de resolución.
+
 ## 2026-12-10 02:50 — Cresta de Cataclismo y capas de botín
 ### Añadido
 - Icono vectorial propio de Cataclismo en el botón de la Ulti: núcleo energético, 8 picos radiales y doble anillo de onda expansiva (dorado/cian al estar lista, apagado durante el enfriamiento), con el estado (`100%` o `24s`) y `[E]` centrados debajo.

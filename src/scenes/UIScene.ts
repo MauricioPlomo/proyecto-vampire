@@ -3027,10 +3027,10 @@ export class UIScene extends Phaser.Scene {
 
     // Violet medallion with a dedicated vector emblem for this Pact.
     const medallionSize = compact
-      ? Math.max(26, Math.min(34, height * 0.26))
+      ? Math.max(22, Math.min(28, height * 0.22))
       : 62;
     const medallionY = compact
-      ? -height / 2 + medallionSize / 2 + 6
+      ? -height / 2 + medallionSize / 2 + 4
       : -height / 2 + 62;
     const medallion = createArcanaMedallion(
       this,
@@ -3041,40 +3041,62 @@ export class UIScene extends Phaser.Scene {
       accent,
     );
 
+    // Cascading text block: every line starts where the previous one ends.
+    // A fixed offset made two-line names ("Imán Gravitacional") overlap the
+    // PACTO MORADO label and pushed the description onto the name.
     const label = this.add
-      .text(0, compact ? medallionY + medallionSize / 2 + 10 : -height / 2 + 104, 'PACTO MORADO', {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: compact ? '9px' : '10px',
-        fontStyle: '700',
-        color: '#c4b5fd',
-        resolution: getRenderDpr(),
-      })
-      .setOrigin(0.5);
+      .text(
+        0,
+        compact ? medallionY + medallionSize / 2 + 6 : -height / 2 + 100,
+        'PACTO MORADO',
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: compact ? '9px' : '10px',
+          fontStyle: '700',
+          color: '#c4b5fd',
+          resolution: getRenderDpr(),
+        },
+      )
+      .setOrigin(0.5, 0);
 
     const name = this.add
-      .text(0, compact ? label.y + 18 : -height / 2 + 128, arcana.name, {
+      .text(0, label.y + label.height + (compact ? 2 : 4), arcana.name, {
         fontFamily: UI_FONTS.DISPLAY,
-        fontSize: compact ? '16px' : '21px',
+        fontSize: compact ? '14px' : '21px',
         fontStyle: '700',
         color: '#ffffff',
         wordWrap: { width: width - 32 },
         align: 'center',
+        lineSpacing: compact ? 1 : 2,
         resolution: getRenderDpr(),
       })
-      .setOrigin(0.5);
+      .setOrigin(0.5, 0);
 
+    const descriptionTop = name.y + name.height + (compact ? 3 : 6);
+    const descriptionBottomLimit = height / 2 - (compact ? 6 : 10);
+    let descriptionSize = compact ? 10 : 13;
     const description = this.add
-      .text(0, compact ? name.y + 20 : -height / 2 + 156, arcana.description, {
+      .text(0, descriptionTop, arcana.description, {
         fontFamily: UI_FONTS.BODY,
-        fontSize: compact ? '12px' : '13px',
+        fontSize: `${descriptionSize}px`,
         fontStyle: '500',
         color: '#e4d4ff',
         wordWrap: { width: width - 34 },
         align: 'center',
-        lineSpacing: 3,
+        lineSpacing: compact ? 2 : 3,
         resolution: getRenderDpr(),
       })
       .setOrigin(0.5, 0);
+
+    // Reserve the remaining card space: shrink the copy instead of spilling
+    // it over the border on short landscape screens.
+    while (
+      description.height > descriptionBottomLimit - descriptionTop &&
+      descriptionSize > 9
+    ) {
+      descriptionSize -= 1;
+      description.setFontSize(descriptionSize);
+    }
 
     // Keycap [1] / [2] / [3] in the top-left corner, matching the level-up cards.
     const keyX = -width / 2 + 26;
@@ -3119,6 +3141,11 @@ export class UIScene extends Phaser.Scene {
       key,
       hitZone,
     ]);
+    // The copy must never cover the keycap or leave the card.
+    const textBottom = description.y + description.height;
+    if (textBottom > descriptionBottomLimit + 2) {
+      description.setVisible(false);
+    }
     parent.add(card);
   }
 
