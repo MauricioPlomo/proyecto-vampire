@@ -428,6 +428,44 @@ describe('weapon levels', () => {
     expect(state.canFuseWeapon(['stone', 'crossbow'])).toBe(false);
   });
 
+  // Regression: a banished level card used to wall the weapon off forever,
+  // because only `current + 1` was ever offered and that tier was retired.
+  it('skips a banished level card instead of blocking the weapon forever', () => {
+    const state = new GameState(100);
+    state.reset({ banishes: 3 });
+    state.unlockWeapon('laser');
+
+    expect(state.banishUpgrade('weapon_stone_lvl2')).toBe(true);
+    expect(state.isUpgradeEligible(levelCard(2))).toBe(false);
+    expect(state.getNextWeaponLevelTarget('stone')).toBe(3);
+    expect(state.isUpgradeEligible(levelCard(3))).toBe(true);
+
+    state.applyUpgrade(levelCard(3));
+    expect(state.getWeaponLevel('stone')).toBe(3);
+    // The skipped tier pays nothing: only the level 3 bonus lands.
+    expect(state.getWeaponDamageMultiplier('stone')).toBeCloseTo(1.1);
+
+    state.applyUpgrade(levelCard(4));
+    expect(state.isUpgradeEligible(levelCard(5))).toBe(true);
+    state.applyUpgrade(levelCard(5));
+
+    expect(state.getWeaponLevel('stone')).toBe(MAX_WEAPON_LEVEL);
+    expect(state.canFuseWeapon(['stone', 'laser'])).toBe(true);
+  });
+
+  it('keeps level 5 reachable when three tiers are banished', () => {
+    const state = new GameState(100);
+    state.reset({ banishes: 3 });
+    for (const level of [2, 3, 4]) {
+      expect(state.banishUpgrade(`weapon_stone_lvl${level}`)).toBe(true);
+    }
+
+    expect(state.getNextWeaponLevelTarget('stone')).toBe(5);
+    expect(state.isUpgradeEligible(levelCard(5))).toBe(true);
+    state.applyUpgrade(levelCard(5));
+    expect(state.isWeaponMaxLevel('stone')).toBe(true);
+  });
+
   it('clears levels and per-weapon bonuses when the state resets', () => {
     const state = new GameState(100);
     state.applyUpgrade(levelCard(2));

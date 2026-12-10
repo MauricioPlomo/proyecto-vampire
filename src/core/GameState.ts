@@ -448,6 +448,22 @@ export class GameState {
     return this.getWeaponLevel(weaponId) >= MAX_WEAPON_LEVEL;
   }
 
+  /**
+   * Next level card this weapon can still take. Banishment must not wall a
+   * weapon off: skipping a tier offers the next unbanished one instead, so the
+   * weapon still reaches level 5 (and the fusion gate stays reachable) at the
+   * cost of never collecting the skipped tier's bonus.
+   */
+  public getNextWeaponLevelTarget(weaponId: string): number {
+    const current = this.getWeaponLevel(weaponId);
+    for (let level = current + 1; level <= MAX_WEAPON_LEVEL; level += 1) {
+      if (!this.banishedUpgradeIds.has(`weapon_${weaponId}_lvl${level}`)) {
+        return level;
+      }
+    }
+    return MAX_WEAPON_LEVEL + 1;
+  }
+
   public getWeaponDamageMultiplier(weaponId: string): number {
     return this.weaponDamageMultipliers[weaponId] ?? 1;
   }
@@ -517,8 +533,8 @@ export class GameState {
       }
       const current = this.getWeaponLevel(weaponId);
       const target = upgrade.weaponLevel ?? MAX_WEAPON_LEVEL;
-      // Only the next level is offered; a maxed weapon has no card left.
-      return current < MAX_WEAPON_LEVEL && target === current + 1;
+      // Only the next reachable level is offered; a maxed weapon has no card left.
+      return current < MAX_WEAPON_LEVEL && target === this.getNextWeaponLevelTarget(weaponId);
     }
     if (
       upgrade.stat === 'unlockWeapon' &&

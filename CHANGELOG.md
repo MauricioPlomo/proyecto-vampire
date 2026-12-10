@@ -2,6 +2,12 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 11:50 — El destierro de un nivel de arma ya no bloquea el arma
+### Corregido
+- `isUpgradeEligible` solo ofrecía `current + 1` y `banishUpgrade` retiraba esa carta para el resto de la partida: desterrar el nivel N de un arma la dejaba clavada en N-1 para siempre y, como las fusiones exigen nivel 5, también mataba esa fusión sin avisar.
+- Nuevo `getNextWeaponLevelTarget(weaponId)`: se ofrece el siguiente tramo **no desterrado**. El arma sigue llegando a nivel 5 con los tramos que queden (el jugador pierde el bonus del tramo desterrado, que es el coste real del destierro) y con los 3 destierros de la Forja el nivel 5 siempre sigue siendo alcanzable.
+- Dos tests de regresión: destierro del nivel 2 y subida hasta 5 con fusión desbloqueada, y destierro de los niveles 2, 3 y 4 con el 5 aún elegible. `npm test` pasa a **79/79**.
+
 ## 2026-12-10 11:40 — Nitidez de texto medida y corregida
 ### Añadido
 - `computeCanvasBuffer` en `ui/theme.ts`: el canvas se dimensiona con una caja CSS entera y un buffer de `round(css × dpr)`, y Phaser deriva el `zoom` de ambos, así que `getLogicalViewport` devuelve exactamente el ancho CSS. El override `?renderDpr=3` permite subir el tope de densidad por dispositivo.
