@@ -2,6 +2,17 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 11:00 — Niveles por arma y fusiones con requisito
+### Añadido
+- Nivel propio por arma (1–5) en `GameState` (`weaponLevels`) con multiplicadores de daño y cadencia por arma: el nivel se resetea con la partida y cada arma desbloqueada entra a nivel 1.
+- 48 cartas de nivel en `upgrades.json` (cuatro por cada una de las 12 armas, incluidas las fusiones): suben el arma al siguiente nivel y conceden un bonus propio distinto en cada tramo (+12% daño en Nv 2, +14% cadencia en Nv 3, +20% daño en Nv 4, +22% daño y +12% cadencia en Nv 5). Solo son elegibles con el arma equipada, en el nivel anterior y sin estar al máximo.
+- Insignia de nivel en las cartas (`Rara · Nv 2`, `Legendaria · Nv 1` en desbloqueos) y nivel visible en el Arsenal de la pausa (`Nv 3`, `Fusión · Nv 2`).
+- Tests de subida, tope, elegibilidad secuencial, condición de fusión, reinicio y presencia de las 48 cartas: `npm test` pasa a **72/72**.
+
+### Modificado
+- `CombatSystem` aplica el daño y la cadencia propios de cada arma al disparar, al aura, a la cadena y a las piedras orbitales, además de los multiplicadores globales.
+- `checkWeaponFusions` exige ahora poseer ambas armas **y** al menos una de ellas a nivel máximo; poseerlas sin subirlas ya no desbloquea la fusión.
+
 ## 2026-12-10 10:10 — Cascada de texto en las cartas de Pacto
 ### Corregido
 - `UIScene.addArcanaCard`: la etiqueta `PACTO MORADO`, el nombre y la descripción se colocan ahora en cascada según la altura real de cada texto, así un nombre de dos líneas ("Imán Gravitacional") ya no pisa la etiqueta ni empuja la descripción encima del título.

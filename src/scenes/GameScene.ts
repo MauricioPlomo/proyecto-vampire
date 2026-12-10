@@ -1203,11 +1203,8 @@ export class GameScene extends Phaser.Scene {
       if (this.gameState.unlockedWeapons.includes(fusion.weaponId)) {
         continue;
       }
-      const [first, second] = fusion.requires;
-      if (
-        !this.gameState.unlockedWeapons.includes(first) ||
-        !this.gameState.unlockedWeapons.includes(second)
-      ) {
+      // Both ingredients plus one of them at max weapon level.
+      if (!this.gameState.canFuseWeapon(fusion.requires)) {
         continue;
       }
 

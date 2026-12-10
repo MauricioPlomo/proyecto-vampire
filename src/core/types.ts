@@ -35,6 +35,7 @@ export type UpgradeStatType =
   | 'extraOrbitStone'
   | 'pierce'
   | 'unlockWeapon'
+  | 'weaponLevel'
   | 'heal'
   | 'coins';
 
@@ -48,6 +49,11 @@ export interface UpgradeConfig {
   weaponId?: string;
   eraId?: string;
   repeatable?: boolean;
+  /** Weapon-level card: level this card raises the weapon to (2-5). */
+  weaponLevel?: number;
+  /** Bonus applied to that weapon only, on top of the level itself. */
+  weaponDamageBonus?: number;
+  weaponFireRateBonus?: number;
 }
 
 export type WorldPickupEffect = 'heal' | 'magnetAll' | 'frenzy' | 'gold';

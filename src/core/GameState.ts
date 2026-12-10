@@ -44,6 +44,9 @@ export const ULTIMATE_MAX_CHARGE = 100;
  */
 export const ULTIMATE_COOLDOWN_MS = 25000;
 
+/** Each weapon climbs from 1 to 5; a fusion needs one ingredient at the cap. */
+export const MAX_WEAPON_LEVEL = 5;
+
 /**
  * Computes XP required to advance from `level` to `level + 1`.
  * Brisk early levels (1-8) so clearing event waves accelerates initial builds,
@@ -81,6 +84,11 @@ export class GameState {
   public bonusPierce: number;
   public statMultipliers: StatMultipliers;
   public unlockedWeapons: string[];
+  /** Level per owned weapon (1-5). Cards raise it and apply their own bonus. */
+  public weaponLevels: Record<string, number> = {};
+  /** Per-weapon bonuses earned through weapon-level cards. */
+  public weaponDamageMultipliers: Record<string, number> = {};
+  public weaponFireRateMultipliers: Record<string, number> = {};
   public unlockedEras: Set<string>;
   public elapsedTimeMs: number;
   public currentEraIndex: number;
@@ -148,12 +156,14 @@ export class GameState {
       magnetRadius: 1,
     };
     this.unlockedWeapons = [initialWeaponId];
+    this.weaponLevels = { [initialWeaponId]: 1 };
     this.unlockedEras = new Set<string>([initialEraId]);
     this.elapsedTimeMs = 0;
     this.currentEraIndex = 0;
     this.currentEraName = initialEraName;
     this.applyCharacter(character);
     this.applyMetaBonuses(metaBonuses);
+    this.syncWeaponLevels();
   }
 
   public addKill(): void {
@@ -385,6 +395,45 @@ export class GameState {
     if (!this.unlockedWeapons.includes(weaponId)) {
       this.unlockedWeapons.push(weaponId);
     }
+    if (this.weaponLevels[weaponId] === undefined) {
+      this.weaponLevels[weaponId] = 1;
+    }
+  }
+
+  public getWeaponLevel(weaponId: string): number {
+    return this.weaponLevels[weaponId] ?? 0;
+  }
+
+  public isWeaponMaxLevel(weaponId: string): boolean {
+    return this.getWeaponLevel(weaponId) >= MAX_WEAPON_LEVEL;
+  }
+
+  public getWeaponDamageMultiplier(weaponId: string): number {
+    return this.weaponDamageMultipliers[weaponId] ?? 1;
+  }
+
+  public getWeaponFireRateMultiplier(weaponId: string): number {
+    return this.weaponFireRateMultipliers[weaponId] ?? 1;
+  }
+
+  /**
+   * Anachronistic fusion gate: both ingredients must be equipped and at least
+   * one of them must sit at max weapon level, so fusions demand a real build.
+   */
+  public canFuseWeapon(requires: readonly string[]): boolean {
+    if (requires.length < 2) {
+      return false;
+    }
+    let atMax = false;
+    for (let i = 0; i < requires.length; i += 1) {
+      if (!this.unlockedWeapons.includes(requires[i])) {
+        return false;
+      }
+      if (this.isWeaponMaxLevel(requires[i])) {
+        atMax = true;
+      }
+    }
+    return atMax;
   }
 
   /** Toggles a weapon on or off for isolated testing; returns new active state. */
@@ -395,6 +444,9 @@ export class GameState {
       return false;
     }
     this.unlockedWeapons.push(weaponId);
+    if (this.weaponLevels[weaponId] === undefined) {
+      this.weaponLevels[weaponId] = 1;
+    }
     return true;
   }
 
@@ -405,12 +457,25 @@ export class GameState {
       if (!this.unlockedWeapons.includes(weaponIds[i])) {
         this.unlockedWeapons.push(weaponIds[i]);
       }
+      if (this.weaponLevels[weaponIds[i]] === undefined) {
+        this.weaponLevels[weaponIds[i]] = 1;
+      }
     }
   }
 
   public isUpgradeEligible(upgrade: UpgradeConfig): boolean {
     if (upgrade.eraId && !this.unlockedEras.has(upgrade.eraId)) {
       return false;
+    }
+    if (upgrade.stat === 'weaponLevel') {
+      const weaponId = upgrade.weaponId;
+      if (!weaponId || !this.unlockedWeapons.includes(weaponId)) {
+        return false;
+      }
+      const current = this.getWeaponLevel(weaponId);
+      const target = upgrade.weaponLevel ?? MAX_WEAPON_LEVEL;
+      // Only the next level is offered; a maxed weapon has no card left.
+      return current < MAX_WEAPON_LEVEL && target === current + 1;
     }
     if (
       upgrade.stat === 'unlockWeapon' &&
@@ -611,6 +676,23 @@ export class GameState {
           this.unlockWeapon(upgrade.weaponId);
         }
         return 0;
+      case 'weaponLevel': {
+        const weaponId = upgrade.weaponId;
+        if (!weaponId || !this.unlockedWeapons.includes(weaponId)) {
+          return 0;
+        }
+        const current = this.getWeaponLevel(weaponId);
+        const target = Math.min(
+          MAX_WEAPON_LEVEL,
+          Math.max(current, Math.round(upgrade.weaponLevel ?? current + 1)),
+        );
+        this.weaponLevels[weaponId] = target;
+        this.weaponDamageMultipliers[weaponId] =
+          this.getWeaponDamageMultiplier(weaponId) + Math.max(0, upgrade.weaponDamageBonus ?? 0);
+        this.weaponFireRateMultipliers[weaponId] =
+          this.getWeaponFireRateMultiplier(weaponId) + Math.max(0, upgrade.weaponFireRateBonus ?? 0);
+        return 0;
+      }
       case 'heal':
         this.heal(upgrade.value);
         return 0;
@@ -654,6 +736,9 @@ export class GameState {
     this.arcanas = [];
     this.vitalNovaPending = false;
     this.magnetSlowRemainingMs = 0;
+    this.weaponLevels = {};
+    this.weaponDamageMultipliers = {};
+    this.weaponFireRateMultipliers = {};
     this.unlockedWeapons = [this.initialWeaponId];
     this.unlockedEras = new Set<string>([this.initialEraId]);
     this.elapsedTimeMs = 0;
@@ -661,6 +746,17 @@ export class GameState {
     this.currentEraName = this.initialEraName;
     this.applyCharacter(character);
     this.applyMetaBonuses(metaBonuses);
+    this.syncWeaponLevels();
+  }
+
+  /** Gives every equipped weapon a level 1 entry after a character swap. */
+  private syncWeaponLevels(): void {
+    for (let i = 0; i < this.unlockedWeapons.length; i += 1) {
+      const id = this.unlockedWeapons[i];
+      if (this.weaponLevels[id] === undefined) {
+        this.weaponLevels[id] = 1;
+      }
+    }
   }
 
   /** Applies the selected archetype's starting weapon and stat modifiers. */

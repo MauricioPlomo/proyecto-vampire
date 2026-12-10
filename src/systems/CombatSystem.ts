@@ -986,7 +986,10 @@ export class CombatSystem {
 
       const periodMs =
         kind === 'aura' ? weaponConfig.auraTickMs ?? 520 : Math.max(80, weaponConfig.cooldownMs);
-      const cooldownPeriod = periodMs / fireRateMultiplier;
+      // Global cadence plus the cadence earned by this weapon's own level cards.
+      const weaponFireRate =
+        fireRateMultiplier * this.gameState.getWeaponFireRateMultiplier(weaponId);
+      const cooldownPeriod = periodMs / Math.max(0.1, weaponFireRate);
       const prevCooldown = Math.min(this.weaponCooldowns.get(weaponId) ?? 0, cooldownPeriod);
       const remaining = prevCooldown - dtMs;
       if (remaining > 0) {
@@ -1070,7 +1073,10 @@ export class CombatSystem {
   ): void {
     const baseDir = normalizeVector(target.x - player.x, target.y - player.y);
     const baseAngle = Math.atan2(baseDir.y, baseDir.x);
-    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const damage =
+      weaponConfig.damage *
+      this.gameState.getDamageMultiplier() *
+      this.gameState.getWeaponDamageMultiplier(weaponConfig.id);
     const bonusPierce = this.gameState.bonusPierce;
     const echoBurst =
       this.gameState.hasArcana('temporal_echo') && Math.random() < 0.2 ? 2 : 1;
@@ -1109,7 +1115,10 @@ export class CombatSystem {
       weaponConfig.novaCount ?? 8,
       this.gameState.extraProjectiles,
     );
-    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const damage =
+      weaponConfig.damage *
+      this.gameState.getDamageMultiplier() *
+      this.gameState.getWeaponDamageMultiplier(weaponConfig.id);
     const bonusPierce = this.gameState.bonusPierce;
     const bounces = this.gameState.hasArcana('seismic_bounce') ? 1 : 0;
     const color = parseHexColor(weaponConfig.color);
@@ -1165,7 +1174,10 @@ export class CombatSystem {
       x: cluster.x,
       y: cluster.y,
       weapon: weaponConfig,
-      damage: weaponConfig.damage * this.gameState.getDamageMultiplier(),
+      damage:
+        weaponConfig.damage *
+        this.gameState.getDamageMultiplier() *
+        this.gameState.getWeaponDamageMultiplier(weaponConfig.id),
     });
     this.fxSystem?.ring(
       cluster.x,
@@ -1182,7 +1194,10 @@ export class CombatSystem {
   private queueMissileSalvo(weaponConfig: WeaponConfig): void {
     const count = Math.max(1, weaponConfig.missileCount ?? 6);
     const intervalMs = Math.max(30, weaponConfig.missileIntervalMs ?? 70);
-    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const damage =
+      weaponConfig.damage *
+      this.gameState.getDamageMultiplier() *
+      this.gameState.getWeaponDamageMultiplier(weaponConfig.id);
     for (let i = 0; i < count; i += 1) {
       this.pendingMissiles.push({
         remainingMs: i * intervalMs,
@@ -1350,7 +1365,10 @@ export class CombatSystem {
   /** Damaging ring around the player, one pulse per configured tick. */
   private fireAura(weaponConfig: WeaponConfig, player: Player): void {
     const radius = weaponConfig.auraRadius ?? 110;
-    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const damage =
+      weaponConfig.damage *
+      this.gameState.getDamageMultiplier() *
+      this.gameState.getWeaponDamageMultiplier(weaponConfig.id);
     const color = parseHexColor(weaponConfig.color);
 
     this.spatialGrid.queryCircle(player.x, player.y, radius, this.nearbyBuffer);
@@ -1374,7 +1392,10 @@ export class CombatSystem {
 
     const jumps = Math.max(1, weaponConfig.chainCount ?? 3);
     const jumpRange = weaponConfig.chainRange ?? 220;
-    const damage = weaponConfig.damage * this.gameState.getDamageMultiplier();
+    const damage =
+      weaponConfig.damage *
+      this.gameState.getDamageMultiplier() *
+      this.gameState.getWeaponDamageMultiplier(weaponConfig.id);
     const color = parseHexColor(weaponConfig.color);
     const points: { x: number; y: number }[] = [{ x: player.x, y: player.y }];
     const struck = new Set<number>();
@@ -1447,6 +1468,10 @@ export class CombatSystem {
         continue;
       }
 
+      const weaponDamageScale =
+        damageScale * this.gameState.getWeaponDamageMultiplier(weaponId);
+      const weaponFireRate =
+        fireRateMultiplier * this.gameState.getWeaponFireRateMultiplier(weaponId);
       const baseCount = Math.max(1, config.orbitCount ?? 2);
       const count = computeOrbitStoneCount(
         baseCount,
@@ -1458,7 +1483,7 @@ export class CombatSystem {
       const spinAngle = computeOrbitAngle(
         this.elapsedMs,
         config.orbitSpeed ?? 2.5,
-        fireRateMultiplier,
+        weaponFireRate,
         frenzyActive,
       );
       const layout = computeOrbitLayout(count, radius);
@@ -1493,7 +1518,14 @@ export class CombatSystem {
             continue;
           }
           recordOrbitHit(this.orbitHitUntil, key, this.elapsedMs, hitCooldownMs);
-          this.applyEnemyDamage(enemy, config.damage * damageScale, config.color, 0, 0, 90);
+          this.applyEnemyDamage(
+            enemy,
+            config.damage * weaponDamageScale,
+            config.color,
+            0,
+            0,
+            90,
+          );
         }
 
         // Orbital shards smash urns, barrels and capsules just like bullets.
@@ -1517,7 +1549,7 @@ export class CombatSystem {
           );
           for (let p = 0; p < this.orbitalPropHits.length; p += 1) {
             const prop = this.orbitalPropHits[p];
-            const damage = Math.max(1, Math.round(config.damage * damageScale));
+            const damage = Math.max(1, Math.round(config.damage * weaponDamageScale));
             prop.takeDamage(damage);
             this.floatingTextSystem?.spawnDamage(
               prop.x,

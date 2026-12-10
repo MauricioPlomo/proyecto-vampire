@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   GameState,
+  MAX_WEAPON_LEVEL,
   ULTIMATE_CHARGE_PER_BOSS,
   ULTIMATE_CHARGE_PER_GEM,
   ULTIMATE_CHARGE_PER_KILL,
@@ -353,6 +354,92 @@ describe('GameState', () => {
 
     expect(picks).toHaveLength(3);
     expect(new Set(picks.map((pick) => pick.id)).size).toBe(3);
+  });
+});
+
+describe('weapon levels', () => {
+  const levelCard = (level: number, weaponId = 'stone'): UpgradeConfig =>
+    createUpgrade({
+      id: `weapon_${weaponId}_lvl${level}`,
+      stat: 'weaponLevel',
+      weaponId,
+      weaponLevel: level,
+      weaponDamageBonus: 0.1,
+      weaponFireRateBonus: level === 5 ? 0.12 : 0,
+    });
+
+  it('ships level cards for every weapon up to level 5', () => {
+    for (const weaponId of Object.keys(weaponsConfig)) {
+      for (let level = 2; level <= MAX_WEAPON_LEVEL; level += 1) {
+        const card = upgradesData.upgrades.find(
+          (entry) =>
+            entry.stat === 'weaponLevel' &&
+            entry.weaponId === weaponId &&
+            entry.weaponLevel === level,
+        );
+        expect(card, `${weaponId} nivel ${level}`).toBeDefined();
+      }
+    }
+  });
+
+  it('starts equipped weapons at level 1 and applies the card bonus to that weapon', () => {
+    const state = new GameState(100);
+    expect(state.getWeaponLevel('stone')).toBe(1);
+    expect(state.getWeaponDamageMultiplier('stone')).toBe(1);
+
+    expect(state.isUpgradeEligible(levelCard(2))).toBe(true);
+    state.applyUpgrade(levelCard(2));
+
+    expect(state.getWeaponLevel('stone')).toBe(2);
+    expect(state.getWeaponDamageMultiplier('stone')).toBeCloseTo(1.1);
+    expect(state.getWeaponDamageMultiplier('laser')).toBe(1);
+  });
+
+  it('offers only the next level and stops at the cap', () => {
+    const state = new GameState(100);
+    expect(state.isUpgradeEligible(levelCard(3))).toBe(false);
+    expect(state.isUpgradeEligible(levelCard(2, 'laser'))).toBe(false);
+
+    for (let level = 2; level <= MAX_WEAPON_LEVEL; level += 1) {
+      const card = levelCard(level);
+      expect(state.isUpgradeEligible(card)).toBe(true);
+      state.applyUpgrade(card);
+    }
+
+    expect(state.getWeaponLevel('stone')).toBe(MAX_WEAPON_LEVEL);
+    expect(state.isWeaponMaxLevel('stone')).toBe(true);
+    expect(state.isUpgradeEligible(levelCard(MAX_WEAPON_LEVEL))).toBe(false);
+    expect(state.getWeaponDamageMultiplier('stone')).toBeCloseTo(1.4);
+    expect(state.getWeaponFireRateMultiplier('stone')).toBeCloseTo(1.12);
+  });
+
+  it('requires both fusion ingredients and one of them at max level', () => {
+    const state = new GameState(100);
+    expect(state.canFuseWeapon(['stone', 'laser'])).toBe(false);
+
+    state.unlockWeapon('laser');
+    expect(state.getWeaponLevel('laser')).toBe(1);
+    expect(state.canFuseWeapon(['stone', 'laser'])).toBe(false);
+
+    for (let level = 2; level <= MAX_WEAPON_LEVEL; level += 1) {
+      state.applyUpgrade(levelCard(level));
+    }
+    expect(state.canFuseWeapon(['stone', 'laser'])).toBe(true);
+    expect(state.canFuseWeapon(['stone', 'crossbow'])).toBe(false);
+  });
+
+  it('clears levels and per-weapon bonuses when the state resets', () => {
+    const state = new GameState(100);
+    state.applyUpgrade(levelCard(2));
+    state.unlockWeapon('laser');
+    expect(state.getWeaponLevel('stone')).toBe(2);
+
+    state.reset();
+
+    expect(state.getWeaponLevel('stone')).toBe(1);
+    expect(state.getWeaponLevel('laser')).toBe(0);
+    expect(state.getWeaponDamageMultiplier('stone')).toBe(1);
+    expect(state.unlockedWeapons).not.toContain('laser');
   });
 });
 

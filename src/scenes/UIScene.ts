@@ -9,7 +9,7 @@ import {
   weaponsConfig,
 } from '../config';
 import { GAME_EVENTS, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
-import type { GameState } from '../core/GameState';
+import { MAX_WEAPON_LEVEL, type GameState } from '../core/GameState';
 import { clamp, computeJoystickOutput } from '../core/math';
 import type {
   ActiveBossSnapshot,
@@ -1336,10 +1336,11 @@ export class UIScene extends Phaser.Scene {
         : undefined;
       const isFusion = fusionsData.some((fusion) => fusion.weaponId === id);
       const vectorEmblem = WEAPON_VECTOR_EMBLEMS[id];
+      const weaponLevel = state?.getWeaponLevel(id) ?? 1;
       return {
         label: cfg?.name ?? id,
-        value: isFusion ? 'Fusión' : '',
-        valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textMuted,
+        value: isFusion ? `Fusión · Nv ${weaponLevel}` : `Nv ${weaponLevel}`,
+        valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textSecondary,
         // Vector crests replace the generic fallback diamond entirely.
         iconKey: vectorEmblem
           ? undefined
@@ -1963,11 +1964,18 @@ export class UIScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    // Every weapon card states the level it reaches; maxed weapons get no card.
+    const weaponLevelTag =
+      upgrade.stat === 'weaponLevel'
+        ? ` · Nv ${upgrade.weaponLevel ?? MAX_WEAPON_LEVEL}`
+        : upgrade.stat === 'unlockWeapon'
+          ? ' · Nv 1'
+          : '';
     const rarityBadge = this.add
       .text(
         width / 2 - 14,
         compact ? -height / 2 + 18 : -height / 2 + 22,
-        rarityStyle.label,
+        `${rarityStyle.label}${weaponLevelTag}`,
         {
           fontFamily: UI_FONTS.BODY,
           fontSize: '11px',
