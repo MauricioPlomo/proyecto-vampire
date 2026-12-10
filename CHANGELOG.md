@@ -2,6 +2,17 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 20:17 — Bestiario de piedra con sprites reales y caminar animado
+### Añadido
+- `scripts/process-stone-rework.mjs`: pipeline `sharp` que hace flood-fill del fondo magenta desde los bordes con tolerancia para JPEG, descarta el magenta encerrado (interior del lazo de la honda), aplica despill y alfa suave en el contorno, conserva únicamente el componente conectado mayor, recorta márgenes y exporta celdas de 64×64 y 96×96.
+- Sprites nuevos: `stone_crawler.png` (dientes de sable), `stone_ram.png` (jabalí salvaje), `stone_slinger.png` (cazador tribal), `stone_brute.png` (oso cavernario), `boss_stone.png` de 96×96 (mamut primordial), `player_stone.png`/`player.png` y la hoja `player_stone_walk.png` de 128×64 con los dos frames del cavernícola normalizados a la misma altura, eje X central y línea de pies.
+- Animación `player_stone_walk` (2 frames, 7,5 FPS, bucle) registrada en `BootScene` y reproducida por `Player` al moverse en la Era de Piedra; al detenerse vuelve al frame 0 y el contorno y el borde copian el frame activo.
+- `raw_sprites/` (JPG originales y respaldos `*_antiguo.png`) queda fuera de `public/` y añadido a `.gitignore`, así que no se empaqueta ni se publica.
+
+### Modificado
+- `enemies.json`: nombres visibles de la Era de Piedra alineados con los sprites — Dientes de Sable, Jabalí Salvaje, Cazador Tribal, Oso Cavernario y Mamut Primordial como jefe — sin tocar IDs internos, estadísticas ni balanceo.
+- `Player.applyEraSprite`: la Era de Piedra usa la hoja de caminar como cuerpo (frame 0 en reposo) si está precargada; Medieval y Futura conservan sus PNG estáticos.
+
 ## 2026-12-10 18:41 — Héroe sin hombreras procedurales
 ### Modificado
 - `Player`: se eliminan `drawPauldrons`, el `Graphics` de hombreras con su seguimiento por frame y el campo `classAccent`, de modo que el héroe se ve limpio en las tres eras (incluida la Era de Piedra) y solo conserva el arma inicial en la mano.

@@ -23,6 +23,20 @@ export const REGISTRY_KEYS = {
  * World render depths: loot stays above the floor/props but strictly below
  * enemy shadows (4) and the player (9+), so nothing ever floats over a body.
  */
+/**
+ * Stone-era walk spritesheet: two 64x64 caveman frames packed side by side.
+ * Shared by BootScene (loader + animation) and Player (era sprite swap).
+ */
+export const PLAYER_STONE_WALK = {
+  path: 'assets/entities/player_stone_walk.png',
+  /** Static Stone-era body that the sheet replaces in game. */
+  idlePath: 'assets/entities/player_stone.png',
+  frameWidth: 64,
+  frameHeight: 64,
+  animationKey: 'player_stone_walk',
+  frameRate: 7.5,
+} as const;
+
 export const WORLD_DEPTHS = {
   obstacle: 1.6,
   breakableProp: 2.2,

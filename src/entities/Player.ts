@@ -1,5 +1,12 @@
 import Phaser from 'phaser';
-import { parseHexColor, resolveSpriteVisual, weaponsConfig } from '../config';
+import {
+  getCustomSpriteKey,
+  normalizePublicAssetPath,
+  parseHexColor,
+  resolveSpriteVisual,
+  weaponsConfig,
+} from '../config';
+import { PLAYER_STONE_WALK } from '../core/constants';
 import { computeIdlePose, computeWalkPose, stepPosition } from '../core/math';
 import type { CharacterConfig, GameConfig, Vec2 } from '../core/types';
 
@@ -59,6 +66,8 @@ export class Player {
   private characterTint: number | null = null;
   private readonly character?: CharacterConfig;
   private heldWeapon?: Phaser.GameObjects.Image;
+  /** Set while the Stone-era walk sheet owns the body; null on other eras. */
+  private walkSheetKey: string | null = null;
 
   constructor(
     scene: Phaser.Scene,
@@ -187,6 +196,7 @@ export class Player {
     this.y = next.y;
 
     const moved = Math.hypot(this.x - prevX, this.y - prevY);
+    this.updateWalkAnimation(moved > 0.01);
     this.idleMs += dtMs;
     this.hitSquashMs = Math.max(0, this.hitSquashMs - dtMs);
     this.shootPulseMs = Math.max(0, this.shootPulseMs - dtMs);
@@ -452,6 +462,20 @@ export class Player {
       visual = resolveSpriteVisual(textures, this.defaultTextureKey, this.defaultSpritePath);
     }
 
+    // The Stone era walks on a real two-frame sheet: it also supplies the idle
+    // body (frame 0) so movement never swaps textures mid-run.
+    const walkKey = getCustomSpriteKey(PLAYER_STONE_WALK.path);
+    const isStoneBody =
+      normalizePublicAssetPath(eraSpritePath) === PLAYER_STONE_WALK.idlePath;
+    const useWalkSheet =
+      isStoneBody &&
+      textures.exists(walkKey) &&
+      this.sprite.scene.anims.exists(PLAYER_STONE_WALK.animationKey);
+    if (useWalkSheet) {
+      visual = { textureKey: walkKey, isCustomSprite: true };
+    }
+    this.walkSheetKey = useWalkSheet ? walkKey : null;
+
     const nextCustom = visual.isCustomSprite;
     const changed =
       this.activeTextureKey !== visual.textureKey || this.usesCustomSprite !== nextCustom;
@@ -460,11 +484,13 @@ export class Player {
     this.usesCustomSprite = nextCustom;
     this.baseTint = nextCustom ? 0xffffff : this.defaultTintColor;
 
-    this.sprite.setTexture(visual.textureKey);
+    this.sprite.anims.stop();
+    const frame = useWalkSheet ? 0 : undefined;
+    this.sprite.setTexture(visual.textureKey, frame);
     this.sprite.setDisplaySize(this.spriteSize, this.spriteSize);
-    this.outline.setTexture(visual.textureKey);
+    this.outline.setTexture(visual.textureKey, frame);
     this.outline.setDisplaySize(this.spriteSize * 1.22 + 4, this.spriteSize * 1.22 + 4);
-    this.rim.setTexture(visual.textureKey);
+    this.rim.setTexture(visual.textureKey, frame);
     this.rim.setTintFill(nextCustom ? 0x8ff5ea : this.defaultTintColor);
     this.rim.setDisplaySize(this.spriteSize * 1.1 + 2, this.spriteSize * 1.1 + 2);
     this.lastDisplayWidth = this.spriteSize;
@@ -496,6 +522,35 @@ export class Player {
     this.rim.setTintFill(tint).setAlpha(0.55);
     if (this.hitFlashRemainingMs <= 0 && !this.isDying) {
       this.applyBodyTint();
+    }
+  }
+
+  /**
+   * Plays the Stone-era walk cycle while moving and parks it on frame 0 when
+   * standing still. Outline and rim copy the frame so the silhouette matches.
+   */
+  private updateWalkAnimation(moving: boolean): void {
+    if (!this.walkSheetKey) {
+      return;
+    }
+    if (moving) {
+      if (!this.sprite.anims.isPlaying) {
+        this.sprite.play(PLAYER_STONE_WALK.animationKey, true);
+      }
+      const frame = this.sprite.frame.name;
+      if (this.outline.frame.name !== frame) {
+        this.outline.setFrame(frame);
+      }
+      if (this.rim.frame.name !== frame) {
+        this.rim.setFrame(frame);
+      }
+      return;
+    }
+    if (this.sprite.anims.isPlaying) {
+      this.sprite.anims.stop();
+      this.sprite.setFrame(0);
+      this.outline.setFrame(0);
+      this.rim.setFrame(0);
     }
   }
 

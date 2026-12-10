@@ -1,7 +1,7 @@
 {
   "stone_crawler": {
     "id": "stone_crawler",
-    "name": "Acechador Lítico",
+    "name": "Dientes de Sable",
     "archetype": "chaser",
     "textureKey": "white-triangle",
     "spritePath": "public/assets/entities/stone_crawler.png",
@@ -20,7 +20,7 @@
   },
   "stone_brute": {
     "id": "stone_brute",
-    "name": "Golem de Roca",
+    "name": "Oso Cavernario",
     "archetype": "chaser",
     "textureKey": "white-square",
     "spritePath": "public/assets/entities/stone_brute.png",
@@ -39,7 +39,7 @@
   },
   "stone_slinger": {
     "id": "stone_slinger",
-    "name": "Hondero Lítico",
+    "name": "Cazador Tribal",
     "archetype": "shooter",
     "maxConcurrent": 10,
     "textureKey": "white-diamond",
@@ -68,7 +68,7 @@
   },
   "stone_ram": {
     "id": "stone_ram",
-    "name": "Jabalí Férreo",
+    "name": "Jabalí Salvaje",
     "archetype": "charger",
     "maxConcurrent": 8,
     "textureKey": "white-triangle",
@@ -349,7 +349,7 @@
   },
   "boss_stone": {
     "id": "boss_stone",
-    "name": "Titán de Obsidiana",
+    "name": "Mamut Primordial",
     "archetype": "boss",
     "isBoss": true,
     "maxConcurrent": 1,

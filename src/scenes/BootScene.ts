@@ -10,7 +10,7 @@ import {
   pickupsData,
   weaponsConfig,
 } from '../config';
-import { REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
+import { PLAYER_STONE_WALK, REGISTRY_KEYS, SCENE_KEYS } from '../core/constants';
 import { GameState } from '../core/GameState';
 import { AudioSystem } from '../systems/AudioSystem';
 import { SaveSystem } from '../systems/SaveSystem';
@@ -42,6 +42,20 @@ export class BootScene extends Phaser.Scene {
       this.load.image(key, normalized);
     };
 
+    // The Stone era walks on a real two-frame sheet; idles on frame 0 of it.
+    const walkKey = getCustomSpriteKey(PLAYER_STONE_WALK.path);
+    if (
+      availableAssets.has(PLAYER_STONE_WALK.path) &&
+      !queuedKeys.has(walkKey) &&
+      !this.textures.exists(walkKey)
+    ) {
+      queuedKeys.add(walkKey);
+      this.load.spritesheet(walkKey, PLAYER_STONE_WALK.path, {
+        frameWidth: PLAYER_STONE_WALK.frameWidth,
+        frameHeight: PLAYER_STONE_WALK.frameHeight,
+      });
+    }
+
     enqueueSprite(gameConfig.player.spritePath);
     enqueueSprite(gameConfig.xpGems.spritePath);
     enqueueSprite(gameConfig.coins.spritePath);
@@ -71,6 +85,7 @@ export class BootScene extends Phaser.Scene {
 
   public create(): void {
     this.generateTextures();
+    this.registerPlayerAnimations();
 
     const firstEra = erasData.eras[0];
     const audioSystem = new AudioSystem();
@@ -102,6 +117,25 @@ export class BootScene extends Phaser.Scene {
     );
 
     this.waitForFontsAndStartMenu();
+  }
+
+  /** Registers the Stone-era walk cycle once per page (anims are global). */
+  private registerPlayerAnimations(): void {
+    const key = getCustomSpriteKey(PLAYER_STONE_WALK.path);
+    if (!this.textures.exists(key) || this.anims.exists(PLAYER_STONE_WALK.animationKey)) {
+      return;
+    }
+    // `frameTotal` includes the implicit __BASE frame of the sheet.
+    const frameCount = this.textures.get(key).frameTotal - 1;
+    if (frameCount < 2) {
+      return;
+    }
+    this.anims.create({
+      key: PLAYER_STONE_WALK.animationKey,
+      frames: this.anims.generateFrameNumbers(key, { start: 0, end: frameCount - 1 }),
+      frameRate: PLAYER_STONE_WALK.frameRate,
+      repeat: -1,
+    });
   }
 
   private waitForFontsAndStartMenu(): void {
