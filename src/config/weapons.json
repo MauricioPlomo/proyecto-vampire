@@ -15,6 +15,22 @@
     "lifetimeMs": 1300,
     "pierce": 1
   },
+  "flint_spear": {
+    "id": "flint_spear",
+    "name": "Lanza de Sílex",
+    "kind": "projectile",
+    "textureKey": "white-bolt",
+    "spritePath": "public/assets/weapons/flint_spear.png",
+    "size": 20,
+    "radius": 8,
+    "color": "#fb923c",
+    "damage": 15,
+    "cooldownMs": 560,
+    "projectileSpeed": 640,
+    "range": 540,
+    "lifetimeMs": 1300,
+    "pierce": 1
+  },
   "crossbow": {
     "id": "crossbow",
     "name": "Ballesta Medieval",

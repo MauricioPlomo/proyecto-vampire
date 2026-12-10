@@ -245,7 +245,12 @@ export class GameScene extends Phaser.Scene {
 
     this.gridSystem = new InfiniteGridSystem(this, gameConfig.world);
     this.obstacleSystem = new ObstacleSystem(this, firstEra);
-    this.player = new Player(this, gameConfig.player, firstEra.playerSpritePath);
+    this.player = new Player(
+      this,
+      gameConfig.player,
+      firstEra.playerSpritePath,
+      this.characterConfig,
+    );
     this.player.syncHpBar(this.gameState.hp, this.gameState.maxHp);
     this.applyCharacterStyle();
     this.activeEraSpritePath = firstEra.playerSpritePath;
@@ -975,15 +980,12 @@ export class GameScene extends Phaser.Scene {
     this.checkWeaponFusions();
   }
 
-  /** Applies the archetype tint over the current era sprite. */
+  /** Applies the archetype tint and class gear over the current era sprite. */
   private applyCharacterStyle(): void {
     if (!this.player || !this.characterConfig) {
       return;
     }
-    this.player.applyCharacterStyle(
-      parseHexColor(this.characterConfig.tintColor),
-      parseHexColor(this.characterConfig.auraColor),
-    );
+    this.player.applyCharacterStyle(parseHexColor(this.characterConfig.tintColor));
   }
 
   private onMiniBossSpawnedFeedback(): void {

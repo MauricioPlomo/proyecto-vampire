@@ -61,9 +61,10 @@
     "fireCooldownMs": 2400,
     "projectileSpeed": 245,
     "projectileDamage": 12,
-    "projectileColor": "#fb923c",
+    "projectileColor": "#d6c7b2",
     "projectileRadius": 7,
-    "projectileSize": 14
+    "projectileSize": 16,
+    "projectileStyle": "stone_shard"
   },
   "stone_ram": {
     "id": "stone_ram",
@@ -152,9 +153,10 @@
     "fireCooldownMs": 2100,
     "projectileSpeed": 290,
     "projectileDamage": 16,
-    "projectileColor": "#f472b6",
+    "projectileColor": "#fbbf24",
     "projectileRadius": 7,
-    "projectileSize": 14
+    "projectileSize": 16,
+    "projectileStyle": "crossbow_bolt"
   },
   "medieval_lancer": {
     "id": "medieval_lancer",
@@ -245,7 +247,8 @@
     "projectileDamage": 22,
     "projectileColor": "#e879f9",
     "projectileRadius": 7,
-    "projectileSize": 15
+    "projectileSize": 15,
+    "projectileStyle": "plasma_dart"
   },
   "future_striker": {
     "id": "future_striker",

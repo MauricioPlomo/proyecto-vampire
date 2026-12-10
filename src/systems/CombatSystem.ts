@@ -21,6 +21,7 @@ import {
   computeOrbitSlotAngle,
   computeOrbitStoneCount,
 } from '../core/orbitMotion';
+import { ENEMY_PROJECTILE_VISUALS } from '../core/projectileStyles';
 import { computeUltimateDamage, computeUltimateKnockback } from '../core/ultimate';
 import type { ObjectPool } from '../core/ObjectPool';
 import type { SpatialGrid } from '../core/SpatialGrid';
@@ -832,7 +833,15 @@ export class CombatSystem {
       pierce: 1,
     };
 
-    projectile.spawn(shooter.x, shooter.y, dir.x, dir.y, weaponStub, 0);
+    projectile.spawn(
+      shooter.x,
+      shooter.y,
+      dir.x,
+      dir.y,
+      weaponStub,
+      0,
+      cfg?.projectileStyle,
+    );
   }
 
   private separateNearbyEnemies(enemy: Enemy, index: number): void {
@@ -1463,6 +1472,17 @@ export class CombatSystem {
       if (!enemyProj.update(dtSeconds, dtMs)) {
         this.enemyProjectilePool.releaseAt(i);
         continue;
+      }
+
+      // Era shots drag a short additive trail so their direction reads instantly.
+      const shaped = enemyProj.style;
+      if (emitTrail && shaped && enemyProjectiles.length <= 32) {
+        this.fxSystem?.trail(
+          enemyProj.x,
+          enemyProj.y,
+          parseHexColor(enemyProj.color),
+          ENEMY_PROJECTILE_VISUALS[shaped].trailSize,
+        );
       }
 
       if (this.obstacles?.isBlocked(enemyProj.x, enemyProj.y, enemyProj.radius)) {

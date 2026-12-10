@@ -2,8 +2,9 @@
   {
     "id": "time_traveler",
     "name": "Viajero Cronológico",
-    "description": "Equilibrado. Empieza con Piedra Arrojadiza.",
+    "description": "Equilibrado y versátil: aprende el ritmo de cada era y castiga a distancia.",
     "startingWeaponId": "stone",
+    "classEmblem": "chrono",
     "tintColor": "#8ff5ea",
     "auraColor": "#4fd1c5",
     "modifiers": {},
@@ -12,8 +13,9 @@
   {
     "id": "primitive_berserker",
     "name": "Berserker Primitivo",
-    "description": "Piedras Orbitales, +35% Daño, +20% Vida y -20% Alcance de proyectil.",
-    "startingWeaponId": "orbit_stone",
+    "description": "Intercambia alcance por pegada: aguanta el centro del combate y arrasa de cerca.",
+    "startingWeaponId": "flint_spear",
+    "classEmblem": "berserker",
     "tintColor": "#fb923c",
     "auraColor": "#dc2626",
     "modifiers": {
@@ -26,8 +28,9 @@
   {
     "id": "technomancer",
     "name": "Tecnomante",
-    "description": "Cadencia +25%, +1 Perforación, +25% Carga de Ulti y -25% Vida Máxima.",
-    "startingWeaponId": "stone",
+    "description": "Dispara antes de que reaccionen: cadencia y perforación a costa de aguante.",
+    "startingWeaponId": "laser",
+    "classEmblem": "techno",
     "tintColor": "#c084fc",
     "auraColor": "#22d3ee",
     "modifiers": {

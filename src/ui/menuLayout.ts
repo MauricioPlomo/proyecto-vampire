@@ -107,7 +107,8 @@ export function computeHeroGrid(areaW: number, areaH: number, count: number): Me
   const gapY = 10;
   const cardW = Math.floor((areaW - gapX * (cols - 1)) / cols);
   const rawH = Math.floor((areaH - gapY * (rows - 1)) / rows);
-  const maxH = cols === 1 ? 156 : 232;
+  // Desktop cards use the free vertical space for the portrait + big copy.
+  const maxH = cols === 1 ? 168 : 400;
   return {
     cols,
     rows,

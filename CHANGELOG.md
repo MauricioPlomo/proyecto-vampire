@@ -2,6 +2,22 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 01:10 — Héroe limpio, tarjetas grandes, pausa ampliada y proyectiles por era
+### Añadido
+- Proyectiles enemigos por era: `stone_shard` (piedra dentada que gira sobre sí misma), `crossbow_bolt` (virote con punta de acero y plumas de bronce) y `plasma_dart` (dardo alargado con núcleo incandescente), con texturas generadas al arrancar, orientación por dirección y estela aditiva corta.
+- `core/projectileStyles` con las recetas visuales compartidas por `BootScene` y `Projectile` (textura, largo/ancho y giro).
+- Emblemas de clase `chrono` (reloj de arena), `berserker` (lanzas de sílex cruzadas) y `techno` (núcleo hexagonal con circuito) y emblemas vectoriales de Alcance y Carga de Ulti en `UpgradeIcons`.
+- Identidad de clase en partida: hombreras vectoriales propias y arma inicial en la mano, con paleta y tinte del arquetipo.
+
+### Modificado
+- Tarjetas de héroe del menú: hasta 400 px de alto, retrato y emblema de clase centrados arriba sin pisar el texto, nombre a 22–24 px, descripción a 14–16 px, placa «ARMA INICIAL» destacada y estadísticas en líneas con icono; la rejilla centra las tarjetas en el espacio vertical libre.
+- Armas iniciales diferenciadas: Viajero con Piedra Arrojadiza, Berserker con Lanza de Sílex (`flint_spear`) y Tecnomante con Pulso Láser.
+- Ficha de Expedición: modal hasta 960×660, textos de Progreso/Atributos/Arsenal +30 %, emblemas junto a Daño, Cadencia, Velocidad, Imán y Pacto activo, sprites reales de las armas y acciones en rejilla 2×2 en móviles estrechos.
+
+### Corregido
+- Eliminado por completo el círculo/aro translúcido de color que envolvía al protagonista: el héroe se ve limpio sobre el suelo y solo Frenesí, escudos y cinemáticas dibujan efectos alrededor.
+
+
 ## 2026-12-10 00:36 — Menú con pestañas, Pactos con iconos y Ficha de Expedición
 ### Añadido
 - `ui/menuLayout` con `computeMenuLayout`, `computeHeroGrid` y `computeForgeGrid`: cabecera, rail de pestañas, CTA y rejillas adaptativas sin dependencias de Phaser, cubiertas por 3 tests nuevos (`npm test` pasa a 59/59).

@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { parseHexColor, resolveSpriteVisual } from '../config';
 import { stepPosition } from '../core/math';
-import type { SpatialEntity, WeaponConfig } from '../core/types';
+import { ENEMY_PROJECTILE_VISUALS } from '../core/projectileStyles';
+import type { EnemyProjectileStyle, SpatialEntity, WeaponConfig } from '../core/types';
 
 /**
  * Pooled projectile entity updated with custom linear kinematics.
@@ -22,11 +23,14 @@ export class Projectile implements SpatialEntity {
   /** Rebote Sísmico: one obstacle/border bounce before breaking. */
   public bouncesLeft = 0;
   public color = '#fde047';
+  /** Era flavour for enemy shots; null keeps the plain weapon sprite. */
+  public style: EnemyProjectileStyle | null = null;
 
   private readonly sprite: Phaser.GameObjects.Sprite;
   private readonly hitEnemyIds = new Set<number>();
   private readonly hitPropIds = new Set<number>();
   private remainingLifetimeMs = 0;
+  private spinRadPerSec = 0;
 
   constructor(scene: Phaser.Scene, defaultConfig: WeaponConfig) {
     this.sprite = scene.add.sprite(0, 0, defaultConfig.textureKey);
@@ -41,6 +45,7 @@ export class Projectile implements SpatialEntity {
     dirY: number,
     config: WeaponConfig,
     bonusPierce = 0,
+    style?: EnemyProjectileStyle,
   ): void {
     this.x = x;
     this.y = y;
@@ -53,6 +58,7 @@ export class Projectile implements SpatialEntity {
     this.pierceLeft = config.pierce + bonusPierce;
     this.bouncesLeft = 0;
     this.color = config.color;
+    this.style = style ?? null;
     this.remainingLifetimeMs = config.lifetimeMs;
     this.hitEnemyIds.clear();
     this.hitPropIds.clear();
@@ -64,13 +70,18 @@ export class Projectile implements SpatialEntity {
       config.spritePath,
     );
 
+    const shaped = style ? ENEMY_PROJECTILE_VISUALS[style] : null;
+    this.spinRadPerSec = shaped?.spinRadPerSec ?? 0;
     this.sprite
-      .setTexture(visual.textureKey)
-      .setDisplaySize(config.size, config.size)
+      .setTexture(shaped?.textureKey ?? visual.textureKey)
+      .setDisplaySize(
+        config.size * (shaped?.lengthScale ?? 1),
+        config.size * (shaped?.widthScale ?? 1),
+      )
       .setPosition(x, y)
       .setRotation(Math.atan2(dirY, dirX))
       .clearTint();
-    if (!visual.isCustomSprite) {
+    if (!shaped && !visual.isCustomSprite) {
       this.sprite.setTint(parseHexColor(config.color));
     }
     this.sprite.setActive(true).setVisible(true);
@@ -126,6 +137,9 @@ export class Projectile implements SpatialEntity {
     this.x = next.x;
     this.y = next.y;
     this.sprite.setPosition(this.x, this.y);
+    if (this.spinRadPerSec !== 0) {
+      this.sprite.rotation += this.spinRadPerSec * dtSeconds;
+    }
     return true;
   }
 
@@ -133,6 +147,8 @@ export class Projectile implements SpatialEntity {
   public deactivate(): void {
     this.active = false;
     this.bouncesLeft = 0;
+    this.style = null;
+    this.spinRadPerSec = 0;
     this.remainingLifetimeMs = 0;
     this.hitEnemyIds.clear();
     this.hitPropIds.clear();

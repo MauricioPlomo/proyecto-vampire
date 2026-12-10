@@ -284,5 +284,86 @@ export class BootScene extends Phaser.Scene {
       g.generateTexture('pickup-frenzy', size, size);
       g.destroy();
     }
+
+    this.generateProjectileTextures();
+  }
+
+  /**
+   * Era-specific enemy projectiles, oriented towards +X so the pooled
+   * `Projectile` only has to rotate them along their travel direction.
+   */
+  private generateProjectileTextures(): void {
+    if (!this.textures.exists('enemy-stone-shard')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const center = 16;
+      const radii = [15, 10, 14, 9, 15, 11, 14, 10];
+      const shard: Phaser.Types.Math.Vector2Like[] = [];
+      for (let i = 0; i < radii.length; i += 1) {
+        const angle = (Math.PI * 2 * i) / radii.length - Math.PI / 8;
+        shard.push({
+          x: center + Math.cos(angle) * radii[i],
+          y: center + Math.sin(angle) * radii[i],
+        });
+      }
+      g.fillStyle(0xcbb79a, 1);
+      g.fillPoints(shard, true);
+      g.lineStyle(2, 0x6f5f49, 1);
+      g.strokePoints(shard, true);
+      g.fillStyle(0xf3ebdd, 0.85);
+      g.fillTriangle(12, 11, 23, 15, 14, 20);
+      g.fillStyle(0x8a765c, 0.9);
+      g.fillTriangle(16, 27, 22, 21, 18, 18);
+      g.generateTexture('enemy-stone-shard', 32, 32);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('enemy-crossbow-bolt')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      // Shaft
+      g.fillStyle(0xd9d4c7, 1);
+      g.fillRect(8, 6, 26, 4);
+      g.fillStyle(0x9a8f7d, 1);
+      g.fillRect(8, 8, 26, 2);
+      // Steel head
+      g.fillStyle(0xf8fafc, 1);
+      g.fillTriangle(48, 8, 32, 1, 32, 15);
+      g.fillStyle(0xb6c2d1, 1);
+      g.fillTriangle(48, 8, 32, 8, 34, 15);
+      // Bronze fletching
+      g.fillStyle(0xfbbf24, 1);
+      g.fillTriangle(2, 8, 12, 1, 12, 8);
+      g.fillTriangle(2, 8, 12, 15, 12, 8);
+      g.lineStyle(1, 0x5b4a26, 0.9);
+      g.lineBetween(2, 8, 12, 8);
+      g.generateTexture('enemy-crossbow-bolt', 48, 16);
+      g.destroy();
+    }
+
+    if (!this.textures.exists('enemy-plasma-dart')) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      // Additive halo
+      g.fillStyle(0xa855f7, 0.32);
+      g.fillEllipse(26, 7, 48, 12);
+      // Elongated plasma body
+      const body: Phaser.Types.Math.Vector2Like[] = [
+        { x: 2, y: 7 },
+        { x: 16, y: 2 },
+        { x: 44, y: 4 },
+        { x: 50, y: 7 },
+        { x: 44, y: 10 },
+        { x: 16, y: 12 },
+      ];
+      g.fillStyle(0xd946ef, 1);
+      g.fillPoints(body, true);
+      g.lineStyle(1.2, 0xf5d0fe, 0.95);
+      g.strokePoints(body, true);
+      // Hot core
+      g.fillStyle(0xffffff, 0.95);
+      g.fillEllipse(28, 7, 26, 3.4);
+      g.fillStyle(0x67e8f9, 0.9);
+      g.fillCircle(12, 7, 2.6);
+      g.generateTexture('enemy-plasma-dart', 52, 14);
+      g.destroy();
+    }
   }
 }

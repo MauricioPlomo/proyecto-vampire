@@ -85,11 +85,15 @@ export interface CharacterUnlockConfig {
   endlessWave?: number;
 }
 
+/** Class emblem drawn on the hero cards and worn as pauldrons in game. */
+export type CharacterClassEmblem = 'chrono' | 'berserker' | 'techno';
+
 export interface CharacterConfig {
   id: string;
   name: string;
   description: string;
   startingWeaponId: string;
+  classEmblem?: CharacterClassEmblem;
   tintColor: string;
   auraColor: string;
   modifiers: CharacterModifiers;
@@ -307,6 +311,9 @@ export type BossAbilityId =
   | 'laser_sweep'
   | 'missile_barrage';
 
+/** Era-flavoured enemy shot: jagged spinning rock, steel bolt or plasma dart. */
+export type EnemyProjectileStyle = 'stone_shard' | 'crossbow_bolt' | 'plasma_dart';
+
 export interface EnemyConfig {
   id: string;
   name: string;
@@ -338,6 +345,8 @@ export interface EnemyConfig {
   projectileColor?: string;
   projectileRadius?: number;
   projectileSize?: number;
+  /** Replaces the generic glowing ball with an era-specific oriented projectile. */
+  projectileStyle?: EnemyProjectileStyle;
   triggerRange?: number;
   dashDurationMs?: number;
   dashSpeedMultiplier?: number;

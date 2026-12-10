@@ -979,7 +979,7 @@ describe('character archetypes', () => {
     return found;
   };
 
-  it('applies the Berserker weapon, damage, health and range modifiers', () => {
+  it('applies the Berserker flint spear, damage, health and range modifiers', () => {
     const state = new GameState(
       100,
       'stone',
@@ -990,7 +990,7 @@ describe('character archetypes', () => {
       character('primitive_berserker'),
     );
 
-    expect(state.unlockedWeapons).toEqual(['orbit_stone']);
+    expect(state.unlockedWeapons).toEqual(['flint_spear']);
     expect(state.maxHp).toBe(120);
     expect(state.hp).toBe(120);
     expect(state.statMultipliers.damage).toBeCloseTo(1.35);
@@ -1032,7 +1032,7 @@ describe('character archetypes', () => {
     expect(state.maxHp).toBe(75);
     expect(state.hp).toBe(75);
     expect(state.statMultipliers.damage).toBe(1);
-    expect(state.unlockedWeapons).toEqual(['stone']);
+    expect(state.unlockedWeapons).toEqual(['laser']);
     expect(state.bonusPierce).toBe(1);
   });
 });

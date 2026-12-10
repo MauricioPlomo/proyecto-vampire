@@ -14,6 +14,7 @@ import { clamp, computeJoystickOutput } from '../core/math';
 import type {
   ActiveBossSnapshot,
   ArcanaConfig,
+  ArcanaEffectId,
   ChestKind,
   EraConfig,
   RandomEventKind,
@@ -1143,17 +1144,18 @@ export class UIScene extends Phaser.Scene {
     this.pauseOptions = [];
 
     const { width, height, dpr } = getLogicalViewport(this.scale);
-    const wide = width >= 800 && height >= 540;
-    const panelWidth = Math.min(wide ? 832 : 468, width - 20);
-    const panelHeight = Math.min(wide ? 548 : 400, height - 12);
+    // Expanded expedition sheet: 960x660 on desktop, 520x500 on phones.
+    const wide = width >= 840 && height >= 620;
+    const panelWidth = Math.min(wide ? 960 : 520, width - 16);
+    const panelHeight = Math.min(wide ? 660 : 500, height - 16);
     const compact = !wide;
     const cx = width / 2;
     const cy = height / 2;
     const top = cy - panelHeight / 2;
     const left = cx - panelWidth / 2;
-    const pad = wide ? 26 : 16;
+    const pad = wide ? 28 : 16;
     const state = this.getGameState();
-    const titleSize = compact ? 21 : 25;
+    const titleSize = compact ? 22 : 28;
 
     const backdrop = this.add
       .rectangle(0, 0, width, height, UI_THEME.scrimBg, 0.8)
@@ -1226,12 +1228,18 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     // Action rail: stacked on desktop, a single compact row on phones.
-    const actionsWidth = wide ? 300 : panelWidth - pad * 2;
+    const actionsWidth = wide ? 320 : panelWidth - pad * 2;
     const actionsCenterX = wide ? left + pad + actionsWidth / 2 : cx;
-    const btnW = wide ? actionsWidth : Math.floor((actionsWidth - 18) / 4);
-    const btnH = wide ? 42 : 34;
-    const btnGap = wide ? 52 : 0;
-    const firstBtnY = top + (wide ? 150 : 104);
+    // Narrow phones wrap the four actions into a 2x2 grid so no label is cut.
+    const compactCols = !wide && panelWidth < 440 ? 2 : 4;
+    const compactGapX = 8;
+    const compactGapY = 8;
+    const btnW = wide
+      ? actionsWidth
+      : Math.floor((actionsWidth - compactGapX * (compactCols - 1)) / compactCols);
+    const btnH = wide ? 46 : 36;
+    const btnGap = wide ? 58 : 0;
+    const firstBtnY = top + (wide ? 170 : 112);
     const optionDefs: Array<{
       y: number;
       label: string;
@@ -1270,14 +1278,16 @@ export class UIScene extends Phaser.Scene {
     ];
 
     const optionContainers: Phaser.GameObjects.Container[] = [];
-    const actionGap = wide ? 0 : 6;
-    const actionStep = btnW + actionGap;
-    const actionRowLeft = cx - (actionStep * optionDefs.length - actionGap) / 2;
+    const gridW = compactCols * btnW + (compactCols - 1) * compactGapX;
     for (let i = 0; i < optionDefs.length; i += 1) {
       const def = optionDefs[i];
+      const col = i % compactCols;
+      const row = Math.floor(i / compactCols);
       const option = this.createPauseOptionVisual(
-        wide ? actionsCenterX : actionRowLeft + btnW / 2 + i * actionStep,
-        def.y,
+        wide
+          ? actionsCenterX
+          : cx - gridW / 2 + btnW / 2 + col * (btnW + compactGapX),
+        wide ? def.y : firstBtnY + row * (btnH + compactGapY),
         btnW,
         btnH,
         def.label,
@@ -1299,8 +1309,8 @@ export class UIScene extends Phaser.Scene {
     const cadence = state?.getEffectiveFireRateMultiplier() ?? 1;
     const speed = state?.statMultipliers.moveSpeed ?? 1;
     const magnet = state?.statMultipliers.magnetRadius ?? 1;
-    const pactName =
-      arcanasData.find((arcana) => state?.arcanas.includes(arcana.effect))?.name ?? 'Sin pacto';
+    const activeArcana = arcanasData.find((arcana) => state?.arcanas.includes(arcana.effect));
+    const pactName = activeArcana?.name ?? 'Sin pacto';
 
     const weaponRows = (state?.unlockedWeapons ?? []).map((id) => {
       const cfg = weaponsConfig[id];
@@ -1313,15 +1323,53 @@ export class UIScene extends Phaser.Scene {
         value: isFusion ? 'Fusión' : '',
         valueColor: isFusion ? UI_THEME.goldBrightHex : UI_THEME.textMuted,
         iconKey: visual?.textureKey ?? gameConfig.textures.circleKey,
-        iconTint: cfg ? parseHexColor(cfg.color) : UI_THEME.gold,
+        // Keep real weapon sprites untouched; fallbacks get the weapon colour.
+        iconTint: visual?.isCustomSprite
+          ? 0xffffff
+          : cfg
+            ? parseHexColor(cfg.color)
+            : UI_THEME.gold,
       };
     });
 
-    const infoBlockDefs = wide
+    type PauseRow = {
+      label: string;
+      value: string;
+      valueColor?: string;
+      iconKey?: string;
+      iconTint?: number;
+      emblem?: UpgradeStatIcon;
+      arcana?: ArcanaEffectId;
+    };
+    type PauseBlockDef = {
+      title: string;
+      height: number;
+      accent: number;
+      rows: PauseRow[];
+    };
+
+    const attributeRows: PauseRow[] = [
+      { label: 'Daño', value: `x${damage.toFixed(2)}`, emblem: 'damage' },
+      { label: 'Cadencia', value: `x${cadence.toFixed(2)}`, emblem: 'fireRate' },
+      { label: 'Velocidad', value: `x${speed.toFixed(2)}`, emblem: 'moveSpeed' },
+      { label: 'Imán', value: `x${magnet.toFixed(2)}`, emblem: 'magnetRadius' },
+      {
+        label: 'Pacto activo',
+        value: pactName,
+        valueColor: '#e9d5ff',
+        arcana: activeArcana?.effect,
+      },
+    ];
+
+    const compactAttributeRows: PauseRow[] = attributeRows.map((row) =>
+      row.arcana ? { ...row, label: 'Pacto' } : row,
+    );
+
+    const infoBlockDefs: PauseBlockDef[] = wide
       ? [
           {
             title: 'Progreso',
-            height: 96,
+            height: 118,
             accent: UI_THEME.verdigris,
             rows: [
               { label: 'Nivel', value: `${level}` },
@@ -1332,23 +1380,13 @@ export class UIScene extends Phaser.Scene {
           },
           {
             title: 'Atributos activos',
-            height: 108,
+            height: 152,
             accent: UI_THEME.gold,
-            rows: [
-              { label: 'Daño', value: `x${damage.toFixed(2)}` },
-              { label: 'Cadencia', value: `x${cadence.toFixed(2)}` },
-              { label: 'Velocidad', value: `x${speed.toFixed(2)}` },
-              { label: 'Imán', value: `x${magnet.toFixed(2)}` },
-              {
-                label: 'Pacto activo',
-                value: pactName,
-                valueColor: '#e9d5ff',
-              },
-            ],
+            rows: attributeRows,
           },
           {
             title: 'Arsenal equipado',
-            height: 140,
+            height: 178,
             accent: UI_THEME.bronze,
             rows: weaponRows.slice(0, 5),
           },
@@ -1356,30 +1394,24 @@ export class UIScene extends Phaser.Scene {
       : [
           {
             title: 'Progreso',
-            height: 100,
+            height: 120,
             accent: UI_THEME.verdigris,
             rows: [
-              { label: 'Nivel · Tiempo', value: `${level} · ${clock}` },
-              { label: 'Bajas · Era', value: `${kills} · ${eraName}` },
+              { label: 'Nivel', value: `${level}` },
+              { label: 'Tiempo', value: clock },
+              { label: 'Bajas', value: `${kills}` },
+              { label: 'Era', value: eraName },
             ],
           },
           {
             title: 'Atributos',
-            height: 100,
+            height: 150,
             accent: UI_THEME.gold,
-            rows: [
-              { label: 'Daño', value: `x${damage.toFixed(2)}` },
-              { label: 'Cadencia', value: `x${cadence.toFixed(2)}` },
-              {
-                label: 'Vel. · Imán',
-                value: `x${speed.toFixed(2)} · x${magnet.toFixed(2)}`,
-              },
-              { label: 'Pacto', value: pactName, valueColor: '#e9d5ff' },
-            ],
+            rows: compactAttributeRows,
           },
           {
             title: 'Arsenal equipado',
-            height: 114,
+            height: 150,
             accent: UI_THEME.bronze,
             rows: weaponRows.slice(0, 5),
           },
@@ -1387,9 +1419,9 @@ export class UIScene extends Phaser.Scene {
 
     const blocks: Phaser.GameObjects.Container[] = [];
     if (wide) {
-      const infoLeft = left + pad + actionsWidth + 22;
+      const infoLeft = left + pad + actionsWidth + 26;
       const infoWidth = left + panelWidth - pad - infoLeft;
-      let infoY = top + 128;
+      let infoY = top + 150;
       for (let i = 0; i < infoBlockDefs.length; i += 1) {
         const def = infoBlockDefs[i];
         const block = this.createPauseInfoBlock(
@@ -1403,16 +1435,16 @@ export class UIScene extends Phaser.Scene {
           dpr,
         );
         blocks.push(block);
-        infoY += def.height + 10;
+        infoY += def.height + 12;
       }
     } else {
       const gap = 8;
       const halfW = (panelWidth - pad * 2 - gap) / 2;
-      const infoTop = top + 132;
+      const infoTop = top + (compactCols === 2 ? 204 : 146);
       const leftX = left + pad + halfW / 2;
       const rightX = cx + gap / 2 + halfW / 2;
-      const available = Math.max(150, top + panelHeight - pad - infoTop);
-      const rowHeight = Math.max(84, Math.min(104, Math.round((available - gap) * 0.46)));
+      const available = Math.max(200, top + panelHeight - pad - infoTop);
+      const rowHeight = Math.max(110, Math.min(152, Math.round(available * 0.5)));
       blocks.push(
         this.createPauseInfoBlock(
           leftX,
@@ -1489,6 +1521,8 @@ export class UIScene extends Phaser.Scene {
       valueColor?: string;
       iconKey?: string;
       iconTint?: number;
+      emblem?: UpgradeStatIcon;
+      arcana?: ArcanaEffectId;
     }>,
     dpr: number,
   ): Phaser.GameObjects.Container {
@@ -1503,13 +1537,19 @@ export class UIScene extends Phaser.Scene {
       radius: 10,
       topHighlightAlpha: 0.05,
     });
-    surface.fillStyle(accent, 0.85);
-    surface.fillRoundedRect(-width / 2 + 12, -height / 2 + 11, 3, 12, 1.5);
+    surface.fillStyle(accent, 0.9);
+    surface.fillRoundedRect(-width / 2 + 12, -height / 2 + 10, 3, 16, 1.5);
+
+    // 30% larger block typography than the original pause sheet.
+    const narrow = width < 160;
+    const headingSize = narrow ? 12 : 13;
+    const bodySize = narrow ? 12 : 14;
+    const iconSize = narrow ? 16 : 20;
 
     const heading = this.add
-      .text(-width / 2 + 22, -height / 2 + 16, title.toUpperCase(), {
+      .text(-width / 2 + 22, -height / 2 + 18, title.toUpperCase(), {
         fontFamily: UI_FONTS.BODY,
-        fontSize: '10px',
+        fontSize: `${headingSize}px`,
         fontStyle: '700',
         color: UI_THEME.goldBrightHex,
         resolution: dpr,
@@ -1518,14 +1558,14 @@ export class UIScene extends Phaser.Scene {
 
     const rule = this.add.graphics();
     rule.lineStyle(1, UI_THEME.bronze, 0.24);
-    rule.lineBetween(-width / 2 + 14, -height / 2 + 27, width / 2 - 14, -height / 2 + 27);
+    rule.lineBetween(-width / 2 + 14, -height / 2 + 31, width / 2 - 14, -height / 2 + 31);
     container.add([surface, heading, rule]);
 
     if (rows.length === 0) {
       const empty = this.add
         .text(0, 2, 'Sin datos', {
           fontFamily: UI_FONTS.BODY,
-          fontSize: '11px',
+          fontSize: `${bodySize}px`,
           color: UI_THEME.textMuted,
           resolution: dpr,
         })
@@ -1534,33 +1574,56 @@ export class UIScene extends Phaser.Scene {
       return container;
     }
 
-    const rowTop = -height / 2 + 36;
-    const rowH = Math.min(21, Math.max(11, (height - 44) / rows.length));
+    const rowTop = -height / 2 + 40;
+    const rowH = Math.min(26, Math.max(13, (height - 48) / rows.length));
     for (let i = 0; i < rows.length; i += 1) {
       const row = rows[i];
       const y = rowTop + rowH * i + rowH / 2;
       let labelX = -width / 2 + 16;
+      const iconY = y;
       if (row.iconKey) {
         const icon = this.add
-          .image(labelX + 8, y, row.iconKey)
-          .setDisplaySize(14, 14)
+          .image(labelX + iconSize / 2, iconY, row.iconKey)
+          .setDisplaySize(iconSize, iconSize)
           .setTint(row.iconTint ?? UI_THEME.gold);
         container.add(icon);
-        labelX += 21;
+        labelX += iconSize + 6;
+      } else if (row.emblem) {
+        const emblem = createUpgradeMedallion(
+          this,
+          labelX + iconSize / 2,
+          iconY,
+          iconSize,
+          row.emblem,
+          accent,
+        );
+        container.add(emblem);
+        labelX += iconSize + 6;
+      } else if (row.arcana) {
+        const medallion = createArcanaMedallion(
+          this,
+          labelX + iconSize / 2,
+          iconY,
+          iconSize,
+          row.arcana,
+          0xa855f7,
+        );
+        container.add(medallion);
+        labelX += iconSize + 6;
       }
       const label = this.add
         .text(labelX, y, row.label, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: width < 190 ? '10px' : '11px',
+          fontSize: `${bodySize}px`,
           color: UI_THEME.textSecondary,
           resolution: dpr,
-          wordWrap: { width: width * 0.56 },
+          wordWrap: { width: width * 0.52 },
         })
         .setOrigin(0, 0.5);
       const value = this.add
-        .text(width / 2 - 16, y, row.value, {
+        .text(width / 2 - 14, y, row.value, {
           fontFamily: UI_FONTS.BODY,
-          fontSize: width < 190 ? '10px' : '11px',
+          fontSize: `${bodySize}px`,
           fontStyle: '600',
           color: row.valueColor ?? UI_THEME.textPrimary,
           align: 'right',

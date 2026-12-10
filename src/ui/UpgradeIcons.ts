@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import type { ArcanaEffectId, MetaUpgradeStatType } from '../core/types';
+import type {
+  ArcanaEffectId,
+  CharacterClassEmblem,
+  MetaUpgradeStatType,
+} from '../core/types';
 import { UI_THEME } from './theme';
 
 interface Point2D {
@@ -17,7 +21,9 @@ export type UpgradeStatIcon =
   | 'heal'
   | 'coins'
   | 'pierce'
-  | 'projectiles';
+  | 'projectiles'
+  | 'range'
+  | 'ultimate';
 
 /**
  * Draws the level-up card medallion: the same forged octagon frame as the shop
@@ -64,6 +70,45 @@ export function createUpgradeMedallion(
       break;
     case 'projectiles':
       drawProjectileFanEmblem(gfx, emblemScale);
+      break;
+    case 'range':
+      drawReticleEmblem(gfx, emblemScale);
+      break;
+    case 'ultimate':
+      drawUltimateCoreEmblem(gfx, emblemScale);
+      break;
+  }
+
+  return gfx;
+}
+
+/**
+ * Class medallion for the hero cards: same forged octagon as the rest of the
+ * UI, with one distinct vector crest per archetype (no emojis).
+ */
+export function createClassEmblem(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  size: number,
+  emblem: CharacterClassEmblem,
+  accentColor: number,
+): Phaser.GameObjects.Graphics {
+  const gfx = scene.add.graphics({ x, y });
+  const r = size * 0.5;
+
+  drawOctagonFrame(gfx, r, accentColor);
+
+  const emblemScale = r * 0.56;
+  switch (emblem) {
+    case 'chrono':
+      drawChronoEmblem(gfx, emblemScale);
+      break;
+    case 'berserker':
+      drawBerserkerEmblem(gfx, emblemScale);
+      break;
+    case 'techno':
+      drawTechnoEmblem(gfx, emblemScale);
       break;
   }
 
@@ -733,4 +778,114 @@ function drawWarAlchemyEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void
   // Arcane sparkle
   gfx.fillStyle(0xf5f3ff, 0.9);
   gfx.fillTriangle(s * 0.62, -s * 0.5, s * 0.74, -s * 0.2, s * 0.5, -s * 0.18);
+}
+
+/** Viajero Cronológico: an hourglass inside a ticking orbit. */
+function drawChronoEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.fillStyle(0xcffafe, 0.95);
+  gfx.fillTriangle(-s * 0.5, -s * 0.72, s * 0.5, -s * 0.72, 0, 0);
+  gfx.fillTriangle(-s * 0.5, s * 0.72, s * 0.5, s * 0.72, 0, 0);
+  gfx.lineStyle(1.2, 0xf8fafc, 0.95);
+  gfx.strokeTriangle(-s * 0.5, -s * 0.72, s * 0.5, -s * 0.72, 0, 0);
+  gfx.strokeTriangle(-s * 0.5, s * 0.72, s * 0.5, s * 0.72, 0, 0);
+  gfx.fillStyle(0x0f3b44, 1);
+  gfx.fillRect(-s * 0.58, -s * 0.88, s * 1.16, s * 0.16);
+  gfx.fillRect(-s * 0.58, s * 0.72, s * 1.16, s * 0.16);
+  gfx.fillStyle(0x22d3ee, 1);
+  gfx.fillCircle(0, 0, Math.max(1.4, s * 0.1));
+  gfx.lineStyle(1, 0x4fd1c5, 0.8);
+  gfx.beginPath();
+  gfx.arc(0, 0, s * 1.02, -0.95, 0.95);
+  gfx.strokePath();
+  gfx.fillStyle(0xe6fffb, 1);
+  gfx.fillTriangle(
+    s * 0.94,
+    s * 0.72,
+    s * 1.12,
+    s * 0.44,
+    s * 0.76,
+    s * 0.4,
+  );
+}
+
+/** Berserker Primitivo: crossed flint spears over a carved tusk. */
+function drawBerserkerEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.lineStyle(Math.max(1.6, s * 0.16), 0xd97706, 1);
+  gfx.lineBetween(-s * 0.55, s * 0.82, s * 0.32, -s * 0.5);
+  gfx.lineBetween(s * 0.55, s * 0.82, -s * 0.32, -s * 0.5);
+
+  gfx.fillStyle(0xffedd5, 1);
+  gfx.fillTriangle(s * 0.32, -s * 0.5, s * 0.7, -s * 0.98, s * 0.1, -s * 0.74);
+  gfx.fillTriangle(-s * 0.32, -s * 0.5, -s * 0.7, -s * 0.98, -s * 0.1, -s * 0.74);
+  gfx.lineStyle(1, 0x7c2d12, 0.9);
+  gfx.strokeTriangle(s * 0.32, -s * 0.5, s * 0.7, -s * 0.98, s * 0.1, -s * 0.74);
+  gfx.strokeTriangle(-s * 0.32, -s * 0.5, -s * 0.7, -s * 0.98, -s * 0.1, -s * 0.74);
+
+  gfx.fillStyle(0x7c2d12, 1);
+  gfx.fillCircle(0, s * 0.2, s * 0.34);
+  gfx.lineStyle(1.3, 0xfb923c, 0.95);
+  gfx.strokeCircle(0, s * 0.2, s * 0.34);
+  gfx.fillStyle(0xfde68a, 0.95);
+  gfx.fillTriangle(-s * 0.16, s * 0.32, s * 0.16, s * 0.32, 0, -s * 0.06);
+}
+
+/** Tecnomante: a hex core with a pulsing circuit square. */
+function drawTechnoEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const hex: Point2D[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI / 3) * i - Math.PI / 2;
+    hex.push({ x: Math.cos(angle) * s * 0.84, y: Math.sin(angle) * s * 0.84 });
+  }
+  gfx.fillStyle(0x1e1b4b, 1);
+  gfx.fillPoints(hex, true);
+  gfx.lineStyle(1.6, 0x22d3ee, 0.95);
+  gfx.strokePoints(hex, true);
+
+  gfx.fillStyle(0xc084fc, 0.95);
+  gfx.fillRect(-s * 0.2, -s * 0.2, s * 0.4, s * 0.4);
+  gfx.lineStyle(1, 0xf5d0fe, 0.95);
+  gfx.strokeRect(-s * 0.2, -s * 0.2, s * 0.4, s * 0.4);
+  gfx.fillStyle(0xffffff, 0.95);
+  gfx.fillCircle(0, 0, Math.max(1.3, s * 0.09));
+
+  gfx.lineStyle(1.4, 0x67e8f9, 0.9);
+  gfx.lineBetween(-s * 0.84, 0, -s * 0.46, 0);
+  gfx.lineBetween(s * 0.46, 0, s * 0.84, 0);
+  gfx.lineBetween(0, -s * 0.84, 0, -s * 0.46);
+  gfx.lineBetween(0, s * 0.46, 0, s * 0.84);
+}
+
+/** Alcance: a reticle with four range ticks. */
+function drawReticleEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.lineStyle(1.5, 0xf8fafc, 0.95);
+  gfx.strokeCircle(0, 0, s * 0.6);
+  gfx.lineStyle(1.3, 0xfbbf24, 0.9);
+  gfx.strokeCircle(0, 0, s * 0.88);
+  gfx.lineStyle(1.8, 0xfbbf24, 1);
+  gfx.lineBetween(-s * 0.72, 0, -s * 0.4, 0);
+  gfx.lineBetween(s * 0.4, 0, s * 0.72, 0);
+  gfx.lineBetween(0, -s * 0.72, 0, -s * 0.4);
+  gfx.lineBetween(0, s * 0.4, 0, s * 0.72);
+  gfx.fillStyle(0xf59e0b, 0.95);
+  gfx.fillCircle(0, 0, Math.max(1.4, s * 0.14));
+}
+
+/** Carga de Ulti: a charged core with eight rays. */
+function drawUltimateCoreEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  gfx.fillStyle(0x3b0764, 1);
+  gfx.fillCircle(0, 0, s * 0.58);
+  gfx.lineStyle(1.5, 0xe9d5ff, 0.95);
+  gfx.strokeCircle(0, 0, s * 0.58);
+  gfx.fillStyle(0xfde047, 1);
+  gfx.fillCircle(0, 0, Math.max(1.6, s * 0.22));
+  gfx.lineStyle(1.4, 0xc084fc, 0.95);
+  for (let i = 0; i < 8; i += 1) {
+    const angle = (Math.PI * 2 * i) / 8;
+    gfx.lineBetween(
+      Math.cos(angle) * s * 0.68,
+      Math.sin(angle) * s * 0.68,
+      Math.cos(angle) * s * 1.02,
+      Math.sin(angle) * s * 1.02,
+    );
+  }
 }

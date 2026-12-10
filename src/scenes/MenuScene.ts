@@ -25,7 +25,12 @@ import {
   UI_THEME,
 } from '../ui/theme';
 import { SettingsModal } from '../ui/SettingsModal';
-import { createMetaUpgradeMedallion } from '../ui/UpgradeIcons';
+import {
+  createClassEmblem,
+  createMetaUpgradeMedallion,
+  createUpgradeMedallion,
+  type UpgradeStatIcon,
+} from '../ui/UpgradeIcons';
 
 import {
   computeForgeGrid,
@@ -52,6 +57,17 @@ const MODIFIER_LABELS: Record<string, string> = {
   projectileRange: 'Alcance',
   ultimateCharge: 'Carga Ulti',
   moveSpeed: 'Velocidad',
+};
+
+/** Vector emblem drawn beside each modifier line of a hero card. */
+const MODIFIER_ICONS: Record<string, UpgradeStatIcon> = {
+  damage: 'damage',
+  maxHp: 'maxHp',
+  fireRate: 'fireRate',
+  pierce: 'pierce',
+  projectileRange: 'range',
+  ultimateCharge: 'ultimate',
+  moveSpeed: 'moveSpeed',
 };
 
 const AMBIENT_EMBER_COUNT = 26;
@@ -350,6 +366,10 @@ export class MenuScene extends Phaser.Scene {
 
     if (this.activeTab === 'heroes') {
       const grid = computeHeroGrid(layout.cardsAreaW, layout.cardsAreaH, charactersData.length);
+      const gridHeight =
+        grid.rows * grid.cardH + (grid.rows - 1) * grid.gapY;
+      const gridTop =
+        layout.cardsAreaTop + Math.max(0, (layout.cardsAreaH - gridHeight) / 2);
       const heroCards: Phaser.GameObjects.Container[] = [];
       for (let i = 0; i < charactersData.length; i += 1) {
         const col = i % grid.cols;
@@ -359,7 +379,7 @@ export class MenuScene extends Phaser.Scene {
         const rowStartX = cx - rowW / 2 + grid.cardW / 2;
         const card = this.createHeroCard(
           rowStartX + col * (grid.cardW + grid.gapX),
-          layout.cardsAreaTop + grid.cardH / 2 + row * (grid.cardH + grid.gapY),
+          gridTop + grid.cardH / 2 + row * (grid.cardH + grid.gapY),
           grid.cardW,
           grid.cardH,
           charactersData[i],
@@ -520,9 +540,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   /**
-   * Full hero card: real tinted hero sprite, big name, playstyle description,
-   * starting weapon with its icon, green/red stat modifiers and the unlock or
-   * coin-purchase condition.
+   * Hero card. Tall layout: class emblem and portrait centred on top — the copy
+   * always starts below the art — 22-24 px name, wide 15-16 px description, a
+   * highlighted starting-weapon plate and one icon stat line per modifier.
+   * Phones fall back to a compact horizontal card with the class medallion.
    */
   private createHeroCard(
     x: number,
@@ -536,8 +557,9 @@ export class MenuScene extends Phaser.Scene {
     const selected = save.getSelectedCharacter() === character.id;
     const accent = parseHexColor(character.tintColor);
     const aura = parseHexColor(character.auraColor);
+    const emblem = character.classEmblem ?? 'chrono';
     const dpr = getRenderDpr();
-    const compactCard = height < 150;
+    const compact = height < 210 || width < 250;
 
     const container = this.add.container(x, y);
     const surface = this.add.graphics();
@@ -549,10 +571,10 @@ export class MenuScene extends Phaser.Scene {
           : hovered && unlocked
             ? UI_THEME.bronze
             : UI_THEME.textPrimaryNum,
-        strokeAlpha: selected ? 0.85 : hovered && unlocked ? 0.5 : 0.12,
-        strokeWidth: selected ? 1.6 : 1,
+        strokeAlpha: selected ? 0.9 : hovered && unlocked ? 0.5 : 0.12,
+        strokeWidth: selected ? 1.8 : 1,
         radius: 12,
-        topHighlightAlpha: selected ? 0.12 : 0.05,
+        topHighlightAlpha: selected ? 0.14 : 0.05,
       });
       surface.fillStyle(accent, unlocked ? (selected ? 0.95 : 0.62) : 0.22);
       surface.fillRoundedRect(-width / 2 + 1, -height / 2 + 12, 3, height - 24, 2);
@@ -563,160 +585,243 @@ export class MenuScene extends Phaser.Scene {
     };
     paint(false);
 
-    const spriteSize = compactCard ? 48 : Math.min(96, height * 0.42);
-    const spriteX = -width / 2 + 16 + spriteSize / 2;
-    const spriteY = 0;
-
-    const heroAura = this.add
-      .circle(
-        spriteX,
-        spriteY,
-        spriteSize * 0.64,
-        unlocked ? aura : UI_THEME.textMutedNum,
-        unlocked ? 0.14 : 0.06,
-      )
-      .setStrokeStyle(1.5, unlocked ? aura : UI_THEME.textMutedNum, unlocked ? 0.5 : 0.2)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    const eraSprite = erasData.eras[0]?.playerSpritePath;
-    const visual = resolveSpriteVisual(
-      this.textures,
-      gameConfig.textures.squareKey,
-      eraSprite ?? gameConfig.player.spritePath,
-    );
-    const heroSprite = this.add
-      .image(spriteX, spriteY, visual.textureKey)
-      .setDisplaySize(spriteSize, spriteSize)
-      .setTint(unlocked ? accent : 0x6f665a);
-
-    const textLeft = spriteX + spriteSize / 2 + 14;
-    const rightEdge = width / 2 - 14;
-    const textWidth = Math.max(90, rightEdge - textLeft);
-    const nameY = -height / 2 + (compactCard ? 14 : 20);
-
-    const name = this.add
-      .text(textLeft, nameY, character.name, {
-        fontFamily: UI_FONTS.DISPLAY,
-        fontSize: compactCard ? '15px' : width >= 240 ? '19px' : '17px',
-        fontStyle: '700',
-        color: unlocked ? UI_THEME.textPrimary : UI_THEME.textSecondary,
-        wordWrap: { width: textWidth },
-        resolution: dpr,
-      })
-      .setOrigin(0, 0);
-
-    const descY = nameY + (compactCard ? 18 : 25);
-    const description = this.add
-      .text(textLeft, descY, character.description, {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: compactCard ? '10px' : '11px',
-        color: UI_THEME.textMuted,
-        wordWrap: { width: textWidth },
-        lineSpacing: 2,
-        resolution: dpr,
-      })
-      .setOrigin(0, 0);
-
-    // Starting weapon with its real sprite, inside a subtle detail panel.
+    const children: Phaser.GameObjects.GameObject[] = [surface];
     const weapon = weaponsConfig[character.startingWeaponId];
     const weaponVisual = weapon
       ? resolveSpriteVisual(this.textures, weapon.textureKey, weapon.spritePath)
       : undefined;
-    const weaponY = descY + (compactCard ? 26 : 38);
-    const unlockY = height / 2 - (compactCard ? 11 : 16);
-    const hasBuyButton =
-      !unlocked && character.unlock.kind === 'coinsOrEra' && !compactCard;
-    const detailPanel = this.add.graphics();
-    const panelTop = weaponY - 10;
-    const panelHeight = Math.max(20, unlockY - 12 - panelTop);
-    detailPanel.fillStyle(UI_THEME.raisedBg, 0.5);
-    detailPanel.fillRoundedRect(textLeft - 8, panelTop, textWidth + 8, panelHeight, 6);
-    detailPanel.lineStyle(1, UI_THEME.bronze, 0.18);
-    detailPanel.strokeRoundedRect(textLeft - 8, panelTop, textWidth + 8, panelHeight, 6);
 
-    const weaponIcon = this.add
-      .image(textLeft, weaponY, weaponVisual?.textureKey ?? gameConfig.textures.circleKey)
-      .setDisplaySize(15, 15)
-      .setTint(weapon ? parseHexColor(weapon.color) : UI_THEME.gold);
-    const weaponText = this.add
-      .text(textLeft + 14, weaponY, `Arma inicial: ${weapon?.name ?? '—'}`, {
-        fontFamily: UI_FONTS.BODY,
-        fontSize: compactCard ? '10px' : '11px',
-        fontStyle: '600',
-        color: UI_THEME.textSecondary,
+    const portraitSize = compact ? 0 : Math.min(92, height * 0.26);
+    const portraitY = -height / 2 + 16 + portraitSize / 2;
+    let copyLeft = -width / 2 + 16;
+    let copyWidth = width - 32;
+
+    if (compact) {
+      const badge = createClassEmblem(
+        this,
+        -width / 2 + 38,
+        -height / 2 + height * 0.44,
+        44,
+        emblem,
+        unlocked ? aura : UI_THEME.textMutedNum,
+      );
+      children.push(badge);
+      copyLeft = -width / 2 + 66;
+      copyWidth = width - 82;
+    } else {
+      const eraSprite = erasData.eras[0]?.playerSpritePath;
+      const visual = resolveSpriteVisual(
+        this.textures,
+        gameConfig.textures.squareKey,
+        eraSprite ?? gameConfig.player.spritePath,
+      );
+      const heroAura = this.add
+        .circle(
+          0,
+          portraitY,
+          portraitSize * 0.62,
+          unlocked ? aura : UI_THEME.textMutedNum,
+          unlocked ? 0.16 : 0.06,
+        )
+        .setStrokeStyle(1.5, unlocked ? aura : UI_THEME.textMutedNum, unlocked ? 0.5 : 0.2)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      const heroSprite = this.add
+        .image(0, portraitY, visual.textureKey)
+        .setDisplaySize(portraitSize, portraitSize)
+        .setTint(unlocked ? accent : 0x6f665a);
+      const classEmblem = createClassEmblem(
+        this,
+        portraitSize * 0.4,
+        portraitY + portraitSize * 0.32,
+        34,
+        emblem,
+        unlocked ? aura : UI_THEME.textMutedNum,
+      );
+      children.push(heroAura, heroSprite, classEmblem);
+    }
+
+    const nameY = compact ? -height / 2 + 9 : portraitY + portraitSize / 2 + 12;
+    const name = this.add
+      .text(compact ? copyLeft : 0, nameY, character.name, {
+        fontFamily: UI_FONTS.DISPLAY,
+        fontSize: compact ? '16px' : width >= 300 ? '24px' : '22px',
+        fontStyle: '700',
+        color: unlocked ? UI_THEME.textPrimary : UI_THEME.textSecondary,
+        align: compact ? 'left' : 'center',
+        wordWrap: { width: compact ? copyWidth : width - 32 },
         resolution: dpr,
       })
-      .setOrigin(0, 0.5);
+      .setOrigin(compact ? 0 : 0.5, 0);
 
-    const children: Phaser.GameObjects.GameObject[] = [
-      surface,
-      detailPanel,
-      heroAura,
-      heroSprite,
-      name,
-      description,
-      weaponIcon,
-      weaponText,
-    ];
+    const description = this.add
+      .text(
+        compact ? copyLeft : 0,
+        nameY + (compact ? 20 : name.height + 6),
+        character.description,
+        {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: compact ? '9.5px' : width >= 300 ? '15px' : '14px',
+          color: UI_THEME.textMuted,
+          align: compact ? 'left' : 'center',
+          wordWrap: { width: compact ? copyWidth : width - 44 },
+          lineSpacing: compact ? 1 : 3,
+          resolution: dpr,
+        },
+      )
+      .setOrigin(compact ? 0 : 0.5, 0);
 
-    // Stat modifiers as separate green/red chips so both signs read instantly.
+    children.push(name, description);
+
     const modifierEntries = Object.entries(character.modifiers ?? {}).filter(
       ([, value]) => typeof value === 'number' && value !== 0,
     );
-    const chipRow = compactCard ? 10 : 13;
-    const chipFont = compactCard ? '9px' : '10px';
-    let chipX = textLeft;
-    let chipY = weaponY + (compactCard ? 15 : 20);
-    const chips: Phaser.GameObjects.Text[] = [];
-    if (modifierEntries.length === 0) {
-      const neutral = this.add
-        .text(chipX, chipY, 'Sin penalizaciones · build libre', {
+    const stripY = height / 2 - (compact ? 12 : 16);
+    const hasBuyButton = !unlocked && character.unlock.kind === 'coinsOrEra' && !compact;
+
+    if (!compact) {
+      let statLineH = 19;
+      let weaponH = 44;
+      let statsBottom = stripY - (hasBuyButton ? 42 : 20);
+      const statCount = Math.max(1, modifierEntries.length);
+      let statsTop = statsBottom - statCount * statLineH;
+      let weaponTop = statsTop - 12 - weaponH;
+
+      // Never let the copy collide with the weapon plate: tighten, then shrink.
+      if (weaponTop < description.y + description.height + 8) {
+        statLineH = 16;
+        weaponH = 38;
+        statsTop = statsBottom - statCount * statLineH;
+        weaponTop = statsTop - 10 - weaponH;
+      }
+      if (weaponTop < description.y + description.height + 6) {
+        description.setFontSize('13px');
+        description.setPosition(description.x, description.y);
+        statsTop = statsBottom - statCount * statLineH;
+        weaponTop = statsTop - 10 - weaponH;
+      }
+
+      const panelLeft = -width / 2 + 16;
+      const panelWidth = width - 32;
+      const weaponPanel = this.add.graphics();
+      weaponPanel.fillStyle(UI_THEME.raisedBg, 0.6);
+      weaponPanel.fillRoundedRect(panelLeft, weaponTop, panelWidth, weaponH, 8);
+      weaponPanel.lineStyle(1, UI_THEME.bronze, 0.24);
+      weaponPanel.strokeRoundedRect(panelLeft, weaponTop, panelWidth, weaponH, 8);
+      weaponPanel.fillStyle(accent, 0.85);
+      weaponPanel.fillRoundedRect(panelLeft + 9, weaponTop + weaponH / 2 - 9, 3, 18, 1.5);
+
+      const weaponIcon = this.add
+        .image(
+          panelLeft + 28,
+          weaponTop + weaponH / 2,
+          weaponVisual?.textureKey ?? gameConfig.textures.circleKey,
+        )
+        .setDisplaySize(25, 25);
+      if (!weaponVisual?.isCustomSprite) {
+        weaponIcon.setTint(weapon ? parseHexColor(weapon.color) : UI_THEME.gold);
+      }
+
+      const weaponCaption = this.add
+        .text(panelLeft + 46, weaponTop + 6, 'ARMA INICIAL', {
           fontFamily: UI_FONTS.BODY,
-          fontSize: chipFont,
+          fontSize: '9px',
+          fontStyle: '700',
+          color: UI_THEME.bronzeHex,
+          resolution: dpr,
+        })
+        .setOrigin(0, 0);
+
+      const weaponText = this.add
+        .text(panelLeft + 46, weaponTop + 17, weapon?.name ?? '—', {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: weaponH < 42 ? '14px' : '15px',
           fontStyle: '600',
-          color: UI_THEME.positiveHex,
+          color: UI_THEME.textPrimary,
+          wordWrap: { width: panelWidth - 62 },
+          resolution: dpr,
+        })
+        .setOrigin(0, 0);
+
+      children.push(weaponPanel, weaponIcon, weaponCaption, weaponText);
+
+      // One stat line per modifier, each with its vector emblem.
+      const statLeft = -width / 2 + 26;
+      const statY0 = statsTop + statLineH / 2;
+      if (modifierEntries.length === 0) {
+        const neutral = this.add
+          .text(0, statY0, 'Sin penalizaciones · build libre', {
+            fontFamily: UI_FONTS.BODY,
+            fontSize: '13px',
+            fontStyle: '600',
+            color: UI_THEME.positiveHex,
+            resolution: dpr,
+          })
+          .setOrigin(0.5);
+        children.push(neutral);
+      } else {
+        for (let i = 0; i < modifierEntries.length; i += 1) {
+          const [key, rawValue] = modifierEntries[i];
+          const value = Number(rawValue);
+          const amount =
+            key === 'pierce'
+              ? `${Math.abs(Math.round(value))}`
+              : `${Math.abs(Math.round(value * 100))}%`;
+          const label = `${value > 0 ? '+' : '−'}${amount} ${MODIFIER_LABELS[key] ?? key}`;
+          const lineY = statY0 + i * statLineH;
+          const icon = createUpgradeMedallion(
+            this,
+            statLeft + 8,
+            lineY,
+            Math.max(15, statLineH - 2),
+            MODIFIER_ICONS[key] ?? 'damage',
+            value > 0 ? UI_THEME.positive : UI_THEME.negative,
+          );
+          const line = this.add
+            .text(statLeft + 21, lineY, label, {
+              fontFamily: UI_FONTS.BODY,
+              fontSize: `${Math.max(12, statLineH - 4)}px`,
+              fontStyle: '600',
+              color: value > 0 ? UI_THEME.positiveHex : UI_THEME.negativeHex,
+              resolution: dpr,
+            })
+            .setOrigin(0, 0.5);
+          children.push(icon, line);
+        }
+      }
+    } else {
+      const weaponLine = this.add
+        .text(copyLeft, height / 2 - 34, `Arma: ${weapon?.name ?? '—'}`, {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '9.5px',
+          fontStyle: '600',
+          color: UI_THEME.textSecondary,
           resolution: dpr,
         })
         .setOrigin(0, 0.5);
-      children.push(neutral);
-    } else {
-      for (let i = 0; i < modifierEntries.length; i += 1) {
-        const [key, rawValue] = modifierEntries[i];
-        const value = Number(rawValue);
-        const amount =
-          key === 'pierce'
-            ? `${Math.abs(Math.round(value))}`
-            : `${Math.abs(Math.round(value * 100))}%`;
-        const label = `${value > 0 ? '+' : '−'}${amount} ${MODIFIER_LABELS[key] ?? key}`;
-        const chip = this.add
-          .text(chipX, chipY, label, {
-            fontFamily: UI_FONTS.BODY,
-            fontSize: chipFont,
-            fontStyle: '700',
-            color: value > 0 ? UI_THEME.positiveHex : UI_THEME.negativeHex,
-            resolution: dpr,
-          })
-          .setOrigin(0, 0.5);
-        chips.push(chip);
-        children.push(chip);
-        chipX += chip.width + 8;
-        if (chipX > rightEdge - 40) {
-          chipX = textLeft;
-          chipY += chipRow;
-        }
-      }
-    }
-
-    // If a second chip row would reach the unlock strip, lift the whole set.
-    const maxChipBottom = unlockY - 11;
-    if (chips.length > 0) {
-      const lastChip = chips[chips.length - 1];
-      const overflow = lastChip.y + 6 - maxChipBottom;
-      if (overflow > 0) {
-        for (let i = 0; i < chips.length; i += 1) {
-          chips[i].y -= overflow;
-        }
-      }
+      const summary =
+        modifierEntries.length === 0
+          ? 'Sin penalizaciones'
+          : modifierEntries
+              .map(([key, rawValue]) => {
+                const value = Number(rawValue);
+                const amount =
+                  key === 'pierce'
+                    ? `${Math.abs(Math.round(value))}`
+                    : `${Math.abs(Math.round(value * 100))}%`;
+                return `${value > 0 ? '+' : '−'}${amount} ${MODIFIER_LABELS[key] ?? key}`;
+              })
+              .join(' · ');
+      const statsLine = this.add
+        .text(copyLeft, height / 2 - 22, summary, {
+          fontFamily: UI_FONTS.BODY,
+          fontSize: '8.5px',
+          fontStyle: '600',
+          color: UI_THEME.textMuted,
+          wordWrap: { width: copyWidth },
+          resolution: dpr,
+        })
+        .setOrigin(0, 0.5);
+      children.push(weaponLine, statsLine);
     }
 
     const statusLabel = selected
@@ -730,7 +835,7 @@ export class MenuScene extends Phaser.Scene {
         ? UI_THEME.positiveHex
         : UI_THEME.bronzeHex;
     const status = this.add
-      .text(width / 2 - 14, unlockY, statusLabel, {
+      .text(width / 2 - 14, stripY, statusLabel, {
         fontFamily: UI_FONTS.BODY,
         fontSize: '9px',
         fontStyle: '700',
@@ -746,18 +851,18 @@ export class MenuScene extends Phaser.Scene {
         : character.unlock.kind === 'coinsOrEra'
           ? unlocked
             ? 'Desbloqueado · Era Medieval'
-            : compactCard
-              ? `Bloqueado · toca y paga ${character.unlock.cost ?? 300} monedas`
+            : compact
+              ? `Toca y paga ${character.unlock.cost ?? 300} monedas`
               : `Bloqueado · ${character.unlock.cost ?? 300} monedas o llega a la Era Medieval`
           : unlocked
             ? 'Desbloqueado · logro cumplido'
             : 'Gana la run final u Oleada 3 de Sobrecarga';
     const unlock = this.add
-      .text(textLeft, unlockY, unlockText, {
+      .text(compact ? copyLeft : -width / 2 + 16, stripY, unlockText, {
         fontFamily: UI_FONTS.BODY,
-        fontSize: compactCard ? '9px' : '10px',
+        fontSize: compact ? '8.5px' : '11px',
         color: unlocked ? UI_THEME.textMuted : UI_THEME.bronzeHex,
-        wordWrap: { width: Math.max(70, textWidth - (hasBuyButton ? 148 : 84)) },
+        wordWrap: { width: Math.max(80, width - 32 - (compact ? 96 : 108)) },
         resolution: dpr,
       })
       .setOrigin(0, 0.5);
@@ -768,10 +873,10 @@ export class MenuScene extends Phaser.Scene {
       const cost = character.unlock.cost ?? 300;
       const canAfford = save.getCoins() >= cost;
       buyButton = createCraftedButton(this, {
-        x: width / 2 - 14 - 62,
-        y: unlockY,
+        x: width / 2 - 16 - 62,
+        y: stripY - 26,
         width: 124,
-        height: compactCard ? 22 : 26,
+        height: 26,
         label: canAfford ? `Desbloquear · ${cost}` : `${cost} monedas`,
         variant: canAfford ? 'primary' : 'secondary',
         fontSize: 10,
