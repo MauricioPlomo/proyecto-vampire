@@ -266,7 +266,10 @@ export type MetaUpgradeStatType =
   | 'damage'
   | 'moveSpeed'
   | 'magnetRadius'
-  | 'coinGain';
+  | 'coinGain'
+  | 'rerolls'
+  | 'skips'
+  | 'banishes';
 
 export interface MetaUpgradeConfig {
   id: string;
@@ -294,6 +297,10 @@ export interface MetaRunBonuses {
   coinGain: number;
   startingProjectiles: number;
   fireRate: number;
+  /** Level-up actions bought in the Forge; refreshed at the start of each run. */
+  rerolls: number;
+  skips: number;
+  banishes: number;
 }
 
 /** Persistent user preferences stored alongside the run save. */

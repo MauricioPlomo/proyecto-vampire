@@ -192,9 +192,52 @@ export function createMetaUpgradeMedallion(
     case 'coinGain':
       drawCoinStackEmblem(gfx, emblemScale);
       break;
+    case 'rerolls':
+    case 'skips':
+    case 'banishes':
+      drawFateWheelEmblem(gfx, emblemScale);
+      break;
   }
 
   return gfx;
+}
+
+/** Twin chasing arrows for the level-up actions (reroll, skip, banish). */
+function drawFateWheelEmblem(gfx: Phaser.GameObjects.Graphics, s: number): void {
+  const radius = s * 0.62;
+  const thickness = Math.max(2, s * 0.2);
+
+  gfx.lineStyle(thickness, 0xdba646, 1);
+  gfx.beginPath();
+  gfx.arc(0, 0, radius, Math.PI * 0.18, Math.PI * 1.05);
+  gfx.strokePath();
+  gfx.lineStyle(thickness, 0x8ff5ea, 1);
+  gfx.beginPath();
+  gfx.arc(0, 0, radius, Math.PI * 1.18, Math.PI * 2.05);
+  gfx.strokePath();
+
+  // Arrowheads closing each arc counter-clockwise.
+  gfx.fillStyle(0xdba646, 1);
+  gfx.fillTriangle(
+    -radius * 0.98,
+    -radius * 0.2,
+    -radius * 0.42,
+    -radius * 0.34,
+    -radius * 0.66,
+    radius * 0.16,
+  );
+  gfx.fillStyle(0x8ff5ea, 1);
+  gfx.fillTriangle(
+    radius * 0.98,
+    radius * 0.2,
+    radius * 0.42,
+    radius * 0.34,
+    radius * 0.66,
+    -radius * 0.16,
+  );
+
+  gfx.fillStyle(0xf2ece1, 0.9);
+  gfx.fillCircle(0, 0, Math.max(2, s * 0.16));
 }
 
 function buildOctagonPoints(radius: number): Point2D[] {

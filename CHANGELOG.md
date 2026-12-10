@@ -2,6 +2,17 @@
 
 Registro cronológico de cambios del proyecto (ordenado de más reciente a más antiguo).
 
+## 2026-12-10 12:10 — Recambio, salto y destierro con economía de Forja
+### Añadido
+- Tres contadores por partida en `GameState`: `rerollsRemaining`, `skipsRemaining` y `banishesRemaining`, más `banishedUpgradeIds` para retirar cartas del pool el resto de la expedición; todos se reinician con `reset()`.
+- Tres mejoras permanentes en `metaUpgrades.json`: `meta_reroll` (90 × 1,9), `meta_skip` (110 × 2,0) y `meta_banish` (130 × 2,1), a 3 niveles. La Forja completa pasa de **1.824** a **4.156** monedas, para que las monedas sigan siendo un sumidero real.
+- Fila de acciones en el modal de subida (escritorio y móvil): `Recambiar [R]`, `Saltar [X]` (concede 35 % de la XP del nivel) y `Desterrar [B]`, con contador, estado deshabilitado y atajos de teclado.
+- Medallón vectorial de flechas encontradas para las tres mejoras de la Forja.
+- Tests de recambio, salto con XP, destierro fuera de las tiradas, reinicio y conversión de niveles de Forja a contadores: `npm test` pasa a **77/77**.
+
+### Corregido
+- El cierre del modal tras elegir carta se extrae a `advanceLevelUpFlow`, compartido por carta, salto y destierro, para que los cofres y la XP sobrante sigan encadenando pasos correctamente.
+
 ## 2026-12-10 11:00 — Niveles por arma y fusiones con requisito
 ### Añadido
 - Nivel propio por arma (1–5) en `GameState` (`weaponLevels`) con multiplicadores de daño y cadencia por arma: el nivel se resetea con la partida y cada arma desbloqueada entra a nivel 1.

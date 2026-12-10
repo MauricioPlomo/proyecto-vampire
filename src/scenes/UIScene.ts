@@ -112,6 +112,9 @@ interface ModalKeys {
   numTwo: Phaser.Input.Keyboard.Key;
   numThree: Phaser.Input.Keyboard.Key;
   e: Phaser.Input.Keyboard.Key;
+  r: Phaser.Input.Keyboard.Key;
+  x: Phaser.Input.Keyboard.Key;
+  b: Phaser.Input.Keyboard.Key;
 }
 
 interface LevelUpCardVisual {
@@ -246,6 +249,7 @@ export class UIScene extends Phaser.Scene {
   private focusedPauseIndex = 0;
   private shouldAnimateLevelUp = false;
   private currentUpgradeChoices: UpgradeConfig[] = [];
+  private currentRollUsesChestWeights = false;
   private pendingChestPicks = 0;
   private pendingChestTotal = 0;
   private pendingFinalVictory = false;
@@ -275,6 +279,7 @@ export class UIScene extends Phaser.Scene {
     this.eventBannerTimerMs = 0;
     this.damageFlashTimerMs = 0;
     this.currentUpgradeChoices = [];
+    this.currentRollUsesChestWeights = false;
     this.pendingChestPicks = 0;
     this.pendingChestTotal = 0;
     this.pendingFinalVictory = false;
@@ -1838,9 +1843,10 @@ export class UIScene extends Phaser.Scene {
     this.levelUpContainer.add([backdrop, title, divider, subtitle]);
 
     const choices = this.currentUpgradeChoices;
+    let actionsY = 0;
     if (isWide) {
       const cardW = Math.min(236, Math.floor((width - 96) / 3));
-      const cardH = 204;
+      const cardH = height < 560 ? 178 : 204;
       const gap = 20;
       const totalW = cardW * choices.length + gap * (choices.length - 1);
       const startX = cx - totalW / 2 + cardW / 2;
@@ -1859,9 +1865,11 @@ export class UIScene extends Phaser.Scene {
         this.cardVisuals.push(card);
         this.levelUpContainer.add(card.container);
       }
+      actionsY = Math.min(height - 34, cardY + cardH / 2 + 36);
     } else {
       const cardW = Math.min(360, width - 32);
-      const cardH = Math.min(112, Math.floor((height - subtitleY - 64) / 3));
+      // Reserve a strip at the bottom for reroll / skip / banish.
+      const cardH = Math.max(78, Math.min(112, Math.floor((height - subtitleY - 116) / 3)));
       const gap = 12;
       const startY = subtitleY + 24 + cardH / 2;
 
@@ -1878,8 +1886,10 @@ export class UIScene extends Phaser.Scene {
         this.cardVisuals.push(card);
         this.levelUpContainer.add(card.container);
       }
+      actionsY = height - 34;
     }
 
+    this.addLevelUpActionRow(cx, actionsY, Math.min(400, width - 32));
     this.refreshCardFocusVisuals(false);
 
     if (this.shouldAnimateLevelUp) {
@@ -2136,12 +2146,18 @@ export class UIScene extends Phaser.Scene {
       numTwo: keyboard.addKey(KeyCodes.NUMPAD_TWO, true),
       numThree: keyboard.addKey(KeyCodes.NUMPAD_THREE, true),
       e: keyboard.addKey(KeyCodes.E, true),
+      r: keyboard.addKey(KeyCodes.R, true),
+      x: keyboard.addKey(KeyCodes.X, true),
+      b: keyboard.addKey(KeyCodes.B, true),
     };
 
     this.modalKeys.esc.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
     this.modalKeys.p.on(Phaser.Input.Keyboard.Events.DOWN, this.togglePauseMenu, this);
     this.modalKeys.m.on(Phaser.Input.Keyboard.Events.DOWN, this.toggleAudioMute, this);
     this.modalKeys.e.on(Phaser.Input.Keyboard.Events.DOWN, this.tryActivateUltimate, this);
+    this.modalKeys.r.on(Phaser.Input.Keyboard.Events.DOWN, this.performReroll, this);
+    this.modalKeys.x.on(Phaser.Input.Keyboard.Events.DOWN, this.performSkip, this);
+    this.modalKeys.b.on(Phaser.Input.Keyboard.Events.DOWN, this.performBanish, this);
 
     this.modalKeys.w.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
     this.modalKeys.up.on(Phaser.Input.Keyboard.Events.DOWN, () => this.moveModalFocus(-1));
@@ -2569,6 +2585,7 @@ export class UIScene extends Phaser.Scene {
   private clearModalsAndInputs(): void {
     this.activeModal = 'none';
     this.currentUpgradeChoices = [];
+    this.currentRollUsesChestWeights = false;
     this.pendingChestPicks = 0;
     this.pendingChestTotal = 0;
     this.pendingFinalVictory = false;
@@ -3336,6 +3353,7 @@ export class UIScene extends Phaser.Scene {
     }
 
     const state = this.getGameState();
+    this.currentRollUsesChestWeights = useChestWeights;
     const weightOverride = useChestWeights ? upgradesData.chestRarityWeights : undefined;
     this.currentUpgradeChoices = state
       ? state.rollUpgradeChoices(3, upgradesData, Math.random, weightOverride)
@@ -3384,6 +3402,15 @@ export class UIScene extends Phaser.Scene {
     }
     this.game.events.emit(GAME_EVENTS.UPGRADE_SELECTED, chosen);
     this.updateProgressionHud();
+    this.advanceLevelUpFlow();
+  }
+
+  /** Shared tail of any level-up step: card picked, skipped or banished. */
+  private advanceLevelUpFlow(): void {
+    const state = this.getGameState();
+    if (!state) {
+      return;
+    }
 
     if (this.pendingChestPicks > 1) {
       this.pendingChestPicks -= 1;
@@ -3420,6 +3447,191 @@ export class UIScene extends Phaser.Scene {
     if (this.scene.isPaused(SCENE_KEYS.GAME)) {
       this.scene.resume(SCENE_KEYS.GAME);
     }
+  }
+
+  /** Rolls a fresh set with the same rarity table as the current modal. */
+  private rerollLevelUpChoices(): boolean {
+    const state = this.getGameState();
+    if (!state) {
+      return false;
+    }
+    const weightOverride = this.currentRollUsesChestWeights
+      ? upgradesData.chestRarityWeights
+      : undefined;
+    this.currentUpgradeChoices = state.rollUpgradeChoices(
+      3,
+      upgradesData,
+      Math.random,
+      weightOverride,
+    );
+    if (this.currentUpgradeChoices.length === 0) {
+      return false;
+    }
+    this.focusedCardIndex = Math.min(this.focusedCardIndex, this.currentUpgradeChoices.length - 1);
+    this.rebuildLevelUpModalLayout();
+    return true;
+  }
+
+  private performReroll(): void {
+    if (this.activeModal !== 'levelup' || this.isPlayerDying || this.isWithinSafetyLock()) {
+      return;
+    }
+    const state = this.getGameState();
+    if (!state || !state.consumeReroll()) {
+      return;
+    }
+    this.getAudioSystem()?.playCardSelect();
+    // Re-arm the lock so a held key cannot burn both a reroll and a banish.
+    this.modalOpenedAtMs = performance.now();
+    this.focusedCardIndex = 0;
+    if (!this.rerollLevelUpChoices()) {
+      this.closeLevelUpWithoutCard();
+      return;
+    }
+    if (this.currentUpgradeChoices.some((choice) => choice.rarity === 'legendary')) {
+      this.getAudioSystem()?.playLegendaryAppear();
+    }
+  }
+
+  private performSkip(): void {
+    if (this.activeModal !== 'levelup' || this.isPlayerDying || this.isWithinSafetyLock()) {
+      return;
+    }
+    const state = this.getGameState();
+    if (!state || state.skipUpgrade() <= 0) {
+      return;
+    }
+    this.getAudioSystem()?.playCardSelect();
+    this.updateProgressionHud();
+    this.advanceLevelUpFlow();
+  }
+
+  private performBanish(): void {
+    if (this.activeModal !== 'levelup' || this.isPlayerDying || this.isWithinSafetyLock()) {
+      return;
+    }
+    const state = this.getGameState();
+    const chosen = this.currentUpgradeChoices[this.focusedCardIndex];
+    if (!state || !chosen || !state.banishUpgrade(chosen.id)) {
+      return;
+    }
+    this.getAudioSystem()?.playCardSelect();
+    this.modalOpenedAtMs = performance.now();
+    this.focusedCardIndex = 0;
+    if (!this.rerollLevelUpChoices()) {
+      this.closeLevelUpWithoutCard();
+    }
+  }
+
+  private closeLevelUpWithoutCard(): void {
+    this.currentUpgradeChoices = [];
+    this.destroyLevelUpModalContents();
+    this.levelUpContainer?.setVisible(false);
+    this.activeModal = 'none';
+    this.resetAllInputs();
+    if (this.scene.isPaused(SCENE_KEYS.GAME)) {
+      this.scene.resume(SCENE_KEYS.GAME);
+    }
+  }
+
+  /** Bottom strip of the level-up sheet: one button per Forge action. */
+  private addLevelUpActionRow(cx: number, y: number, width: number): void {
+    const state = this.getGameState();
+    const gap = 8;
+    const buttonW = (width - gap * 2) / 3;
+    const rerolls = state?.rerollsRemaining ?? 0;
+    const skips = state?.skipsRemaining ?? 0;
+    const banishes = state?.banishesRemaining ?? 0;
+    const defs = [
+      {
+        label: 'Recambiar [R]',
+        detail: `${rerolls} restantes`,
+        enabled: rerolls > 0,
+        action: () => this.performReroll(),
+      },
+      {
+        label: 'Saltar [X]',
+        detail: `+${state?.getSkipXpReward() ?? 0} XP`,
+        enabled: skips > 0,
+        action: () => this.performSkip(),
+      },
+      {
+        label: 'Desterrar [B]',
+        detail: `${banishes} restantes`,
+        enabled: banishes > 0,
+        action: () => this.performBanish(),
+      },
+    ];
+
+    for (let i = 0; i < defs.length; i += 1) {
+      const def = defs[i];
+      const button = this.createLevelUpActionButton(
+        cx - width / 2 + buttonW / 2 + i * (buttonW + gap),
+        y,
+        buttonW,
+        34,
+        def.label,
+        def.detail,
+        def.enabled,
+        def.action,
+      );
+      this.levelUpContainer?.add(button);
+    }
+  }
+
+  private createLevelUpActionButton(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    label: string,
+    detail: string,
+    enabled: boolean,
+    onClick: () => void,
+  ): Phaser.GameObjects.Container {
+    const container = this.add.container(x, y);
+    const surface = this.add.graphics();
+    drawCraftedSurface(surface, 0, 0, width, height, {
+      fillColor: enabled ? UI_THEME.raisedBg : UI_THEME.cardBg,
+      strokeColor: enabled ? UI_THEME.bronze : UI_THEME.textPrimaryNum,
+      strokeAlpha: enabled ? 0.55 : 0.12,
+      strokeWidth: 1,
+      radius: 8,
+      topHighlightAlpha: enabled ? 0.08 : 0.02,
+    });
+    const labelText = this.add
+      .text(0, -5, label, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '11px',
+        fontStyle: '600',
+        color: enabled ? UI_THEME.textPrimary : UI_THEME.textMuted,
+        resolution: getRenderDpr(),
+      })
+      .setOrigin(0.5);
+    const detailText = this.add
+      .text(0, 9, detail, {
+        fontFamily: UI_FONTS.BODY,
+        fontSize: '9px',
+        color: UI_THEME.textMuted,
+        resolution: getRenderDpr(),
+      })
+      .setOrigin(0.5);
+    container.add([surface, labelText, detailText]);
+
+    if (enabled) {
+      const zone = this.add
+        .zone(0, 0, width, height)
+        .setInteractive({ useHandCursor: true });
+      zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+        if (!this.isWithinSafetyLock()) {
+          onClick();
+        }
+      });
+      container.add(zone);
+    } else {
+      container.setAlpha(0.6);
+    }
+    return container;
   }
 
   private resetAllInputs(): void {

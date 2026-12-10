@@ -443,6 +443,100 @@ describe('weapon levels', () => {
   });
 });
 
+describe('level-up economy', () => {
+  it('starts each run without actions and keeps the Forge counters', () => {
+    const state = new GameState(100);
+    expect(state.consumeReroll()).toBe(false);
+    expect(state.skipUpgrade()).toBe(0);
+    expect(state.banishUpgrade('damage_common')).toBe(false);
+
+    state.reset({ rerolls: 2, skips: 1, banishes: 3 });
+    expect(state.rerollsRemaining).toBe(2);
+    expect(state.skipsRemaining).toBe(1);
+    expect(state.banishesRemaining).toBe(3);
+
+    state.reset();
+    expect(state.rerollsRemaining).toBe(0);
+    expect(state.banishedUpgradeIds.size).toBe(0);
+  });
+
+  it('spends one reroll per new roll', () => {
+    const state = new GameState(100);
+    state.reset({ rerolls: 2 });
+    expect(state.consumeReroll()).toBe(true);
+    expect(state.consumeReroll()).toBe(true);
+    expect(state.rerollsRemaining).toBe(0);
+    expect(state.consumeReroll()).toBe(false);
+  });
+
+  it('skips without a card and grants XP instead', () => {
+    const state = new GameState(100);
+    state.reset({ skips: 1 });
+    const reward = state.getSkipXpReward();
+    expect(reward).toBeGreaterThan(0);
+
+    expect(state.skipUpgrade()).toBe(reward);
+    expect(state.xp).toBe(reward);
+    expect(state.skipsRemaining).toBe(0);
+    expect(state.skipUpgrade()).toBe(0);
+  });
+
+  it('banishes a card from every later roll and restores it on reset', () => {
+    const state = new GameState(100);
+    state.reset({ banishes: 1 });
+    const config = createUpgradesConfig([
+      createUpgrade({ id: 'a', stat: 'damage' }),
+      createUpgrade({ id: 'b', stat: 'fireRate' }),
+      createUpgrade({ id: 'c', stat: 'moveSpeed' }),
+      createUpgrade({ id: 'd', stat: 'maxHp' }),
+    ]);
+
+    expect(state.banishUpgrade('a')).toBe(true);
+    expect(state.isUpgradeEligible(config.upgrades[0])).toBe(false);
+    for (let i = 0; i < 20; i += 1) {
+      const picks = state.rollUpgradeChoices(3, config, () => 0.5);
+      expect(picks.some((pick) => pick.id === 'a')).toBe(false);
+    }
+    expect(state.banishUpgrade('b')).toBe(false);
+
+    state.reset();
+    expect(state.isUpgradeEligible(config.upgrades[0])).toBe(true);
+  });
+
+  it('turns Forge levels into per-run counters', () => {
+    const storage = createMemoryStorage();
+    const save = new SaveSystem(storage, 'economy-save');
+    save.addCoins(5000);
+    const metaConfig = (id: string, stat: 'rerolls' | 'skips' | 'banishes'): MetaUpgradeConfig => ({
+      id,
+      title: id,
+      description: '',
+      stat,
+      valuePerLevel: 1,
+      maxLevel: 3,
+      baseCost: 10,
+      costMultiplier: 1,
+      accentColor: '#ffffff',
+    });
+    const upgrades = [
+      metaConfig('meta_reroll', 'rerolls'),
+      metaConfig('meta_skip', 'skips'),
+      metaConfig('meta_banish', 'banishes'),
+    ];
+
+    for (let i = 0; i < 2; i += 1) {
+      for (const upgrade of upgrades) {
+        expect(save.purchaseUpgrade(upgrade)).toBe(true);
+      }
+    }
+
+    const bonuses = save.computeRunBonuses(upgrades);
+    expect(bonuses.rerolls).toBe(2);
+    expect(bonuses.skips).toBe(2);
+    expect(bonuses.banishes).toBe(2);
+  });
+});
+
 describe('world render depths', () => {
   it('keeps loot above the floor but below enemies and the player', () => {
     const loot = [

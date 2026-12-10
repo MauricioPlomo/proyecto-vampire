@@ -184,6 +184,9 @@ export class SaveSystem {
       coinGain: 0,
       startingProjectiles: 0,
       fireRate: 0,
+      rerolls: 0,
+      skips: 0,
+      banishes: 0,
     };
 
     for (let i = 0; i < upgrades.length; i += 1) {

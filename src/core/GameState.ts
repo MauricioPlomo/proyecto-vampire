@@ -108,6 +108,12 @@ export class GameState {
   public arcanas: string[] = [];
   public vitalNovaPending = false;
   public magnetSlowRemainingMs = 0;
+  /** Level-up actions bought in the Forge; one consumption each, per run. */
+  public rerollsRemaining = 0;
+  public skipsRemaining = 0;
+  public banishesRemaining = 0;
+  /** Card ids retired for the rest of this run. */
+  public banishedUpgradeIds = new Set<string>();
   public readonly caps: StatCaps;
 
   private readonly baseMaxHp: number;
@@ -233,6 +239,40 @@ export class GameState {
     }
     this.ultimateCharge = 0;
     this.ultimateCooldownRemainingMs = this.ultimateCooldownDurationMs;
+    return true;
+  }
+
+  /** Fraction of the current level requirement granted by skipping a card. */
+  public getSkipXpReward(): number {
+    return Math.max(1, Math.round(this.xpToNextLevel * 0.35));
+  }
+
+  public consumeReroll(): boolean {
+    if (this.rerollsRemaining <= 0) {
+      return false;
+    }
+    this.rerollsRemaining -= 1;
+    return true;
+  }
+
+  /** Skip: no card, but the level grants a chunk of XP instead. */
+  public skipUpgrade(): number {
+    if (this.skipsRemaining <= 0) {
+      return 0;
+    }
+    this.skipsRemaining -= 1;
+    const xp = this.getSkipXpReward();
+    this.addXp(xp);
+    return xp;
+  }
+
+  /** Banish: retires one card id from every later roll of this run. */
+  public banishUpgrade(upgradeId: string): boolean {
+    if (this.banishesRemaining <= 0 || !upgradeId) {
+      return false;
+    }
+    this.banishesRemaining -= 1;
+    this.banishedUpgradeIds.add(upgradeId);
     return true;
   }
 
@@ -464,6 +504,9 @@ export class GameState {
   }
 
   public isUpgradeEligible(upgrade: UpgradeConfig): boolean {
+    if (this.banishedUpgradeIds.has(upgrade.id)) {
+      return false;
+    }
     if (upgrade.eraId && !this.unlockedEras.has(upgrade.eraId)) {
       return false;
     }
@@ -736,6 +779,10 @@ export class GameState {
     this.arcanas = [];
     this.vitalNovaPending = false;
     this.magnetSlowRemainingMs = 0;
+    this.rerollsRemaining = 0;
+    this.skipsRemaining = 0;
+    this.banishesRemaining = 0;
+    this.banishedUpgradeIds = new Set<string>();
     this.weaponLevels = {};
     this.weaponDamageMultipliers = {};
     this.weaponFireRateMultipliers = {};
@@ -798,5 +845,8 @@ export class GameState {
     this.coinGainMultiplier = Math.max(1, 1 + (metaBonuses.coinGain ?? 0));
     this.extraProjectiles += Math.max(0, Math.round(metaBonuses.startingProjectiles ?? 0));
     this.statMultipliers.fireRate += Math.max(0, metaBonuses.fireRate ?? 0);
+    this.rerollsRemaining = Math.max(0, Math.round(metaBonuses.rerolls ?? 0));
+    this.skipsRemaining = Math.max(0, Math.round(metaBonuses.skips ?? 0));
+    this.banishesRemaining = Math.max(0, Math.round(metaBonuses.banishes ?? 0));
   }
 }

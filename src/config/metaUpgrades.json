@@ -59,6 +59,39 @@
       "costMultiplier": 1.75,
       "formatAsPercent": true,
       "accentColor": "#dba646"
+    },
+    {
+      "id": "meta_reroll",
+      "title": "+Recambio",
+      "description": "Suma una tirada nueva de cartas por expedición.",
+      "stat": "rerolls",
+      "valuePerLevel": 1,
+      "maxLevel": 3,
+      "baseCost": 90,
+      "costMultiplier": 1.9,
+      "accentColor": "#4ca69a"
+    },
+    {
+      "id": "meta_skip",
+      "title": "+Salto",
+      "description": "Suma un salto de carta con XP extra por expedición.",
+      "stat": "skips",
+      "valuePerLevel": 1,
+      "maxLevel": 3,
+      "baseCost": 110,
+      "costMultiplier": 2.0,
+      "accentColor": "#dba646"
+    },
+    {
+      "id": "meta_banish",
+      "title": "+Destierro",
+      "description": "Suma un destierro de carta por expedición.",
+      "stat": "banishes",
+      "valuePerLevel": 1,
+      "maxLevel": 3,
+      "baseCost": 130,
+      "costMultiplier": 2.1,
+      "accentColor": "#a78bfa"
     }
   ]
 }
